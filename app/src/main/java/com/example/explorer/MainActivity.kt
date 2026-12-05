@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -35,7 +36,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         
         fileRepository = FileRepository(this)
-        checkAndRequestStoragePermission()
+        
+        // KROK 1: Najpierw sprawdzamy stan. Jeśli uprawnienia już są, aktualizujemy stan.
+        // Jeśli ich nie ma, NIE WYWOŁUJEMY tutaj startActivity.
+        if (isStoragePermissionGranted()) {
+            hasPermissionState = true
+        }
         
         setContent {
             ExplorerTheme {
@@ -46,6 +52,11 @@ class MainActivity : ComponentActivity() {
                     if (hasPermissionState) {
                         FileExplorerScreen(fileRepository)
                     } else {
+                        // KROK 2: Wywołujemy zapytanie o uprawnienia dopiero po narysowaniu UI
+                        LaunchedEffect(Unit) {
+                            checkAndRequestStoragePermission()
+                        }
+
                         Box(
                             modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.Center
@@ -63,7 +74,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        // Ponowne sprawdzenie po powrocie z ekranu ustawień systemowych
         if (isStoragePermissionGranted()) {
             hasPermissionState = true
         }
