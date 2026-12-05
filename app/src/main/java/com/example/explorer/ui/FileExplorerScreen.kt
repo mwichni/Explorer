@@ -60,7 +60,6 @@ fun FileExplorerScreen(repository: FileRepository) {
             }
         }
     }
-
     Scaffold(
         topBar = {
             TopAppBar(
