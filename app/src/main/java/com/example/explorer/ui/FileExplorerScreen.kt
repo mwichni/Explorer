@@ -13,12 +13,14 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -26,6 +28,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.example.explorer.data.FileItem
 import com.example.explorer.repository.FileRepository
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -60,7 +65,7 @@ fun FileExplorerScreen(repository: FileRepository) {
             TopAppBar(
                 title = {
                     Text(
-                        text = if (currentMode == "DASHBOARD") "Cx Explorer" else currentPath.split("/").last().ifEmpty { "Pamięć" },
+                        text = if (currentMode == "DASHBOARD") "Explorer" else currentPath.split("/").last().ifEmpty { "Główna pamięć" },
                         style = MaterialTheme.typography.titleLarge
                     )
                 },
@@ -138,6 +143,46 @@ fun FileExplorerScreen(repository: FileRepository) {
         }
     }
 }
+// Wektory rysujące prawdziwy kształt folderu i pliku z zakładką
+val FolderIcon: ImageVector
+    get() = ImageVector.Builder(name = "Folder", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
+        path(fill = androidx.compose.ui.graphics.vector.SolidColor(Color.Unspecified)) {
+            moveTo(10f, 4f)
+            lineTo(4f, 4f)
+            curveTo(2.9f, 4f, 2.01f, 4.9f, 2.01f, 6f)
+            lineTo(2f, 18f)
+            curveTo(2f, 19.1f, 2.9f, 20f, 4f, 20f)
+            lineTo(20f, 20f)
+            curveTo(21.1f, 20f, 22f, 19.1f, 22f, 18f)
+            lineTo(22f, 8f)
+            curveTo(22f, 6.9f, 21.1f, 6f, 20f, 6f)
+            lineTo(12f, 6f)
+            lineTo(10f, 4f)
+            close()
+        }
+    }.build()
+
+val FileIcon: ImageVector
+    get() = ImageVector.Builder(name = "File", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
+        path(fill = androidx.compose.ui.graphics.vector.SolidColor(Color.Unspecified)) {
+            moveTo(14f, 2f)
+            lineTo(6f, 2f)
+            curveTo(4.9f, 2f, 4f, 2.9f, 4f, 4f)
+            lineTo(4f, 20f)
+            curveTo(4f, 21.1f, 4.9f, 22f, 6f, 22f)
+            lineTo(18f, 22f)
+            curveTo(19.1f, 22f, 20f, 21.1f, 20f, 20f)
+            lineTo(20f, 8f)
+            lineTo(14f, 2f)
+            close()
+            moveTo(13f, 9f)
+            lineTo(13f, 3.5f)
+            lineTo(18.5f, 9f)
+            lineTo(13f, 9f)
+            close()
+        }
+    }.build()
+
 @Composable
 fun CxDashboard(onStorageClick: () -> Unit, onCategoryClick: (String) -> Unit) {
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
@@ -147,7 +192,7 @@ fun CxDashboard(onStorageClick: () -> Unit, onCategoryClick: (String) -> Unit) {
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
         ) {
             Row(modifier = Modifier.fillMaxSize().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Home, contentDescription = null, modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
+                Icon(FolderIcon, contentDescription = null, modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
                 Spacer(modifier = Modifier.width(16.dp))
                 Column {
                     Text(text = "Główna pamięć", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
@@ -161,9 +206,9 @@ fun CxDashboard(onStorageClick: () -> Unit, onCategoryClick: (String) -> Unit) {
         Spacer(modifier = Modifier.height(12.dp))
 
         val categories = listOf(
-            Triple("Pobrane", Icons.Default.Build, Color(0xFF29B6F6)),
-            Triple("Muzyka", Icons.Default.Refresh, Color(0xFF66BB6A)),
-            Triple("Filmy", Icons.Default.PlayArrow, Color(0xFFAB47BC))
+            Triple("Pobrane", FileIcon, Color(0xFF29B6F6)),
+            Triple("Muzyka", FileIcon, Color(0xFF66BB6A)),
+            Triple("Filmy", FileIcon, Color(0xFFAB47BC))
         )
 
         LazyVerticalGrid(
@@ -195,7 +240,7 @@ fun BreadcrumbsRow(currentPath: String, rootPath: String, onPathClick: (String) 
         modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Default.Menu, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.Gray)
+        Icon(FolderIcon, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.Gray)
         Spacer(modifier = Modifier.width(8.dp))
         Text(
             text = relativePath.replace("/", " > "),
@@ -209,28 +254,66 @@ fun BreadcrumbsRow(currentPath: String, rootPath: String, onPathClick: (String) 
 @Composable
 fun CxFileRow(file: FileItem, onClick: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 16.dp, vertical = 10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         val isVideo = file.extension.lowercase() in listOf("mp4", "mkv")
         val isAudio = file.extension.lowercase() in listOf("mp3", "wav", "m4a")
 
+        // Dobieranie kształtu i koloru ikony
         val (icon, iconColor) = when {
-            file.isDirectory -> Pair(Icons.Default.Home, Color(0xFFFFCA28))
-            isVideo -> Pair(Icons.Default.PlayArrow, Color(0xFF42A5F5))
-            isAudio -> Pair(Icons.Default.Refresh, Color(0xFF66BB6A))
-            else -> Pair(Icons.Default.Build, Color.Gray)
+            file.isDirectory -> Pair(FolderIcon, Color(0xFFFFCA28)) // Klasyczny żółty folder Cx Explorer
+            isVideo -> Pair(FileIcon, Color(0xFF42A5F5))         // Niebieski dla wideo
+            isAudio -> Pair(FileIcon, Color(0xFF66BB6A))         // Zielony dla audio
+            else -> Pair(FileIcon, Color(0xFF90A4AE))            // Szary dla dokumentów
         }
 
-        Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(32.dp), tint = iconColor)
+        Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(36.dp), tint = iconColor)
         Spacer(modifier = Modifier.width(16.dp))
-        Column {
-            Text(text = file.name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        
+        // Układ tekstu identyczny jak w Cx Explorerze
+        Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = if (file.isDirectory) "Folder" else "${file.size / 1024} KB",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+                text = file.name, 
+                style = MaterialTheme.typography.bodyLarge, 
+                color = MaterialTheme.colorScheme.onBackground, 
+                maxLines = 1, 
+                overflow = TextOverflow.Ellipsis
             )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                // Wyświetlanie informacji o zawartości / rozmiarze
+                if (file.isDirectory) {
+                    val subFiles = File(file.path).listFiles()
+                    val count = subFiles?.size ?: 0
+                    Text(
+                        text = if (count == 1) "1 item" else "$count items",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f)
+                    )
+                } else {
+                    Text(
+                        text = "${file.size / 1024} KB",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f)
+                    )
+                }
+                
+                // Formatowanie i wyświetlanie daty po prawej stronie
+                val sdf = SimpleDateFormat("d MMM yyyy", Locale("pl"))
+                val dateStr = sdf.format(Date(file.lastModified))
+                Text(
+                    text = dateStr,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f),
+                    modifier = Modifier.padding(end = 8.dp)
+                )
+            }
         }
     }
 }
