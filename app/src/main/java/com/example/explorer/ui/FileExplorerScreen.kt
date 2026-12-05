@@ -3,8 +3,9 @@ package com.example.explorer.ui
 import android.net.Uri
 import android.widget.VideoView
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -19,25 +20,40 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-// Dopisz te importy do istniejących na górze pliku:
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import com.example.explorer.data.FileItem
 import com.example.explorer.repository.FileRepository
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
+// Kopiowanie strumieniowe optymalne pod limity GitHub Actions
+suspend fun copyFileAndDirectory(source: File, destination: File) = withContext(Dispatchers.IO) {
+    if (source.isDirectory) {
+        if (!destination.exists()) destination.mkdirs()
+        source.listFiles()?.forEach { child ->
+            copyFileAndDirectory(child, File(destination, child.name))
+        }
+    } else {
+        FileInputStream(source).use { input ->
+            FileOutputStream(destination).use { output ->
+                input.channel.transferTo(0, input.channel.size(), output.channel)
+            }
+        }
+    }
+}
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FileExplorerScreen(repository: FileRepository) {
@@ -46,6 +62,10 @@ fun FileExplorerScreen(repository: FileRepository) {
     var currentPath by remember { mutableStateOf(rootPath) }
     var files by remember { mutableStateOf(emptyList<FileItem>()) }
     var activeMediaFile by remember { mutableStateOf<FileItem?>(null) }
+
+    var clipboardMode by remember { mutableStateOf<String?>(null) }
+    var clipboardFile by remember { mutableStateOf<FileItem?>(null) }
+    val coroutineScope = rememberCoroutineScope()
 
     LaunchedEffect(currentPath, currentMode) {
         if (currentMode == "BROWSER") {
@@ -65,6 +85,7 @@ fun FileExplorerScreen(repository: FileRepository) {
             }
         }
     }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -87,20 +108,65 @@ fun FileExplorerScreen(repository: FileRepository) {
                                     currentMode = "DASHBOARD"
                                 }
                             }
-                        }) {
-                            Icon(Icons.Default.ArrowBack, contentDescription = "Wstecz")
-                        }
+                        }) { Icon(Icons.Default.ArrowBack, contentDescription = "Wstecz") }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
             )
+        },
+        bottomBar = {
+            if (clipboardMode != null && clipboardFile != null && currentMode == "BROWSER") {
+                BottomAppBar(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    contentPadding = PaddingValues(horizontal = 16.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (clipboardMode == "COPY") "Kopiowanie: ${clipboardFile!!.name}" else "Przenoszenie: ${clipboardFile!!.name}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Row {
+                            Button(
+                                onClick = {
+                                    clipboardMode = null
+                                    clipboardFile = null
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                                modifier = Modifier.padding(end = 8.dp)
+                            ) { Text("Anuluj") }
+
+                            Button(onClick = {
+                                coroutineScope.launch {
+                                    val source = File(clipboardFile!!.path)
+                                    val target = File(currentPath, source.name)
+                                    if (source.exists() && source.absolutePath != target.absolutePath) {
+                                        if (clipboardMode == "COPY") {
+                                            copyFileAndDirectory(source, target)
+                                        } else if (clipboardMode == "CUT") {
+                                            copyFileAndDirectory(source, target)
+                                            source.deleteRecursively()
+                                        }
+                                    }
+                                    clipboardMode = null
+                                    clipboardFile = null
+                                    files = repository.listFiles(currentPath)
+                                }
+                            }) { Text("Wklej") }
+                        }
+                    }
+                }
+            }
         }
     ) { paddingValues ->
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .background(MaterialTheme.colorScheme.background)
+            modifier = Modifier.fillMaxSize().padding(paddingValues).background(MaterialTheme.colorScheme.background)
         ) {
             if (activeMediaFile != null) {
                 MediaPlayerView(file = activeMediaFile!!)
@@ -130,16 +196,33 @@ fun FileExplorerScreen(repository: FileRepository) {
                     } else {
                         LazyColumn(modifier = Modifier.fillMaxSize()) {
                             items(files) { file ->
-                                CxFileRow(file) {
-                                    if (file.isDirectory) {
-                                        currentPath = file.path
-                                    } else {
-                                        val ext = file.extension.lowercase()
-                                        if (ext in listOf("mp4", "mkv", "mp3", "wav", "m4a")) {
-                                            activeMediaFile = file
+                                CxFileRow(
+                                    file = file,
+                                    onCopy = {
+                                        clipboardMode = "COPY"
+                                        clipboardFile = file
+                                    },
+                                    onCut = {
+                                        clipboardMode = "CUT"
+                                        clipboardFile = file
+                                    },
+                                    onDelete = {
+                                        coroutineScope.launch {
+                                            withContext(Dispatchers.IO) { File(file.path).deleteRecursively() }
+                                            files = repository.listFiles(currentPath)
+                                        }
+                                    },
+                                    onClick = {
+                                        if (file.isDirectory) {
+                                            currentPath = file.path
+                                        } else {
+                                            val ext = file.extension.lowercase()
+                                            if (ext in listOf("mp4", "mkv", "mp3", "wav", "m4a")) {
+                                                activeMediaFile = file
+                                            }
                                         }
                                     }
-                                }
+                                )
                             }
                         }
                     }
@@ -148,11 +231,9 @@ fun FileExplorerScreen(repository: FileRepository) {
         }
     }
 }
-// Wektory rysujące prawdziwy kształt folderu i pliku z zakładką
-// Poprawne, zoptymalizowane pod GitHub Actions ikony z wypełnieniem białym
 val FolderIcon: ImageVector
     get() = ImageVector.Builder(name = "Folder", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
-        path(fill = SolidColor(Color.White)) { // Zmienione z Color.Unspecified na Color.White
+        path(fill = SolidColor(Color.White)) {
             moveTo(2f, 6f)
             lineTo(2f, 18f)
             lineTo(22f, 18f)
@@ -165,7 +246,7 @@ val FolderIcon: ImageVector
 
 val FileIcon: ImageVector
     get() = ImageVector.Builder(name = "File", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
-        path(fill = SolidColor(Color.White)) { // Zmienione z Color.Unspecified na Color.White
+        path(fill = SolidColor(Color.White)) {
             moveTo(6f, 2f)
             lineTo(6f, 22f)
             lineTo(18f, 22f)
@@ -243,11 +324,15 @@ fun BreadcrumbsRow(currentPath: String, rootPath: String, onPathClick: (String) 
         )
     }
 }
-
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun CxFileRow(file: FileItem, onClick: () -> Unit) {
-    // Stan odpowiedzialny za wyświetlenie menu kontekstowego
+fun CxFileRow(
+    file: FileItem,
+    onCopy: () -> Unit,
+    onCut: () -> Unit,
+    onDelete: () -> Unit,
+    onClick: () -> Unit
+) {
     var isMenuExpanded by remember { mutableStateOf(false) }
 
     Box {
@@ -256,7 +341,7 @@ fun CxFileRow(file: FileItem, onClick: () -> Unit) {
                 .fillMaxWidth()
                 .combinedClickable(
                     onClick = { onClick() },
-                    onLongClick = { isMenuExpanded = true } // Długie przytrzymanie otwiera menu
+                    onLongClick = { isMenuExpanded = true }
                 )
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -275,76 +360,34 @@ fun CxFileRow(file: FileItem, onClick: () -> Unit) {
             Spacer(modifier = Modifier.width(16.dp))
             
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = file.name, 
-                    style = MaterialTheme.typography.bodyLarge, 
-                    color = MaterialTheme.colorScheme.onBackground, 
-                    maxLines = 1, 
-                    overflow = TextOverflow.Ellipsis
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
+                Text(text = file.name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     if (file.isDirectory) {
                         val subFiles = File(file.path).listFiles()
                         val count = subFiles?.size ?: 0
-                        Text(
-                            text = if (count == 1) "1 element" else "$count elementów",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f)
-                        )
+                        Text(text = if (count == 1) "1 element" else "$count elementów", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f))
                     } else {
-                        Text(
-                            text = "${file.size / 1024} KB",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f)
-                        )
+                        Text(text = "${file.size / 1024} KB", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f))
                     }
                     
                     val sdf = SimpleDateFormat("d MMM yyyy", Locale("pl"))
                     val dateStr = sdf.format(Date(file.lastModified))
-                    Text(
-                        text = dateStr,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f),
-                        modifier = Modifier.padding(end = 8.dp)
-                    )
+                    Text(text = dateStr, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f), modifier = Modifier.padding(end = 8.dp))
                 }
             }
         }
 
-        // Definicja wyskakującego menu w miejscu kliknięcia
         DropdownMenu(
             expanded = isMenuExpanded,
             onDismissRequest = { isMenuExpanded = false },
             modifier = Modifier.background(MaterialTheme.colorScheme.surface)
         ) {
-            DropdownMenuItem(
-                text = { Text("Zmień nazwę") },
-                onClick = { 
-                    isMenuExpanded = false 
-                    // Tutaj w przyszłości dodamy logikę okna dialogowego zmiany nazwy
-                }
-            )
-            DropdownMenuItem(
-                text = { Text("Usuń", color = Color.Red) },
-                onClick = { 
-                    isMenuExpanded = false 
-                    // Tutaj w przyszłości dodamy usuwanie pliku przez File(file.path).delete()
-                }
-            )
-            DropdownMenuItem(
-                text = { Text("Szczegóły") },
-                onClick = { 
-                    isMenuExpanded = false 
-                    // Tutaj w przyszłości dodamy podgląd pełnej ścieżki i dokładnego rozmiaru
-                }
-            )
+            DropdownMenuItem(text = { Text("Kopiuj") }, onClick = { isMenuExpanded = false; onCopy() })
+            DropdownMenuItem(text = { Text("Wytnij (Przenieś)") }, onClick = { isMenuExpanded = false; onCut() })
+            DropdownMenuItem(text = { Text("Usuń", color = Color.Red) }, onClick = { isMenuExpanded = false; onDelete() })
         }
     }
 }
-
 
 @Composable
 fun MediaPlayerView(file: FileItem) {
