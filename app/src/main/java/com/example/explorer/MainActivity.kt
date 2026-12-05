@@ -90,33 +90,41 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun checkAndRequestStoragePermission() {
-        if (isStoragePermissionGranted()) {
+            if (isStoragePermissionGranted()) {
             hasPermissionState = true
             return
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            try {
-                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
-                    addCategory("android.intent.category.DEFAULT")
-                    data = Uri.parse("package:${applicationContext.packageName}")
-                }
-                startActivity(intent)
+        try {
+            // POPRAWNE TWORZENIE URI: Używamy fromParts zamiast parse
+            val uri = Uri.fromParts("package", packageName, null)
+            val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                data = uri
+            }
+            startActivity(intent)
             } catch (e: Exception) {
-                val intent = Intent().apply {
-                    action = Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION
+            // Awaryjne wyjście, jeśli powyższy ekran z jakiegoś powodu nie zadziała
+            try {
+                val intent = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+                startActivity(intent)
+            } catch (anfe: Exception) {
+                // Całkowicie bezpieczny fallback dla nietypowych nakładek systemowych
+                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.fromParts("package", packageName, null)
                 }
                 startActivity(intent)
             }
+        }
         } else {
-            ActivityCompat.requestPermissions(
-                this,
-                arrayOf(
-                    Manifest.permission.READ_EXTERNAL_STORAGE,
-                    Manifest.permission.WRITE_EXTERNAL_STORAGE
-                ),
-                100
-            )
+        ActivityCompat.requestPermissions(
+            this,
+            arrayOf(
+                Manifest.permission.READ_EXTERNAL_STORAGE,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE
+            ),
+            100
+        )
         }
     }
 
