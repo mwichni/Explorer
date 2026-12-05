@@ -64,7 +64,7 @@ dependencies {
     
     // Networking
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("commons-net:commons-net:3.11.1")
+    //implementation("commons-net:commons-net:3.11.1")
     
     // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
