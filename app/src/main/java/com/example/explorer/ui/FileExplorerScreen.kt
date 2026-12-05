@@ -5,8 +5,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.InsertDriveFile
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -70,11 +70,13 @@ fun FileRow(file: FileItem, onClick: () -> Unit) {
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        // Zamień dotychczasowy blok ikon na ten:
         Icon(
-        imageVector = if (file.isDirectory) Icons.Default.Home else Icons.Default.Share,
-        contentDescription = null,
-        tint = if (file.isDirectory) Color(0xFFFFCA28) else Color.Gray
+            imageVector = if (file.isDirectory) Icons.Default.Home else Icons.Default.Edit,
+            contentDescription = null,
+            tint = if (file.isDirectory) Color(0xFFFFCA28) else Color.Gray
         )
+
         Spacer(modifier = Modifier.width(16.dp))
         Column {
             Text(text = file.name, style = MaterialTheme.typography.bodyLarge)
