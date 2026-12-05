@@ -26,6 +26,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+// Dopisz te importy do istniejących na górze pliku:
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import com.example.explorer.data.FileItem
 import com.example.explorer.repository.FileRepository
 import java.io.File
@@ -238,72 +243,108 @@ fun BreadcrumbsRow(currentPath: String, rootPath: String, onPathClick: (String) 
         )
     }
 }
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun CxFileRow(file: FileItem, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onClick() }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        val isVideo = file.extension.lowercase() in listOf("mp4", "mkv")
-        val isAudio = file.extension.lowercase() in listOf("mp3", "wav", "m4a")
+    // Stan odpowiedzialny za wyświetlenie menu kontekstowego
+    var isMenuExpanded by remember { mutableStateOf(false) }
 
-        // Dobieranie kształtu i koloru ikony
-        val (icon, iconColor) = when {
-            file.isDirectory -> Pair(FolderIcon, Color(0xFFFFCA28)) // Klasyczny żółty folder Cx Explorer
-            isVideo -> Pair(FileIcon, Color(0xFF42A5F5))         // Niebieski dla wideo
-            isAudio -> Pair(FileIcon, Color(0xFF66BB6A))         // Zielony dla audio
-            else -> Pair(FileIcon, Color(0xFF90A4AE))            // Szary dla dokumentów
-        }
+    Box {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .combinedClickable(
+                    onClick = { onClick() },
+                    onLongClick = { isMenuExpanded = true } // Długie przytrzymanie otwiera menu
+                )
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val isVideo = file.extension.lowercase() in listOf("mp4", "mkv")
+            val isAudio = file.extension.lowercase() in listOf("mp3", "wav", "m4a")
 
-        Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(36.dp), tint = iconColor)
-        Spacer(modifier = Modifier.width(16.dp))
-        
-        // Układ tekstu identyczny jak w Cx Explorerze
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = file.name, 
-                style = MaterialTheme.typography.bodyLarge, 
-                color = MaterialTheme.colorScheme.onBackground, 
-                maxLines = 1, 
-                overflow = TextOverflow.Ellipsis
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                // Wyświetlanie informacji o zawartości / rozmiarze
-                if (file.isDirectory) {
-                    val subFiles = File(file.path).listFiles()
-                    val count = subFiles?.size ?: 0
+            val (icon, iconColor) = when {
+                file.isDirectory -> Pair(FolderIcon, Color(0xFFFFCA28))
+                isVideo -> Pair(FileIcon, Color(0xFF42A5F5))
+                isAudio -> Pair(FileIcon, Color(0xFF66BB6A))
+                else -> Pair(FileIcon, Color(0xFF90A4AE))
+            }
+
+            Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(36.dp), tint = iconColor)
+            Spacer(modifier = Modifier.width(16.dp))
+            
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = file.name, 
+                    style = MaterialTheme.typography.bodyLarge, 
+                    color = MaterialTheme.colorScheme.onBackground, 
+                    maxLines = 1, 
+                    overflow = TextOverflow.Ellipsis
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    if (file.isDirectory) {
+                        val subFiles = File(file.path).listFiles()
+                        val count = subFiles?.size ?: 0
+                        Text(
+                            text = if (count == 1) "1 element" else "$count elementów",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f)
+                        )
+                    } else {
+                        Text(
+                            text = "${file.size / 1024} KB",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f)
+                        )
+                    }
+                    
+                    val sdf = SimpleDateFormat("d MMM yyyy", Locale("pl"))
+                    val dateStr = sdf.format(Date(file.lastModified))
                     Text(
-                        text = if (count == 1) "1 item" else "$count items",
+                        text = dateStr,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f)
-                    )
-                } else {
-                    Text(
-                        text = "${file.size / 1024} KB",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f)
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f),
+                        modifier = Modifier.padding(end = 8.dp)
                     )
                 }
-                
-                // Formatowanie i wyświetlanie daty po prawej stronie
-                val sdf = SimpleDateFormat("d MMM yyyy", Locale("pl"))
-                val dateStr = sdf.format(Date(file.lastModified))
-                Text(
-                    text = dateStr,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f),
-                    modifier = Modifier.padding(end = 8.dp)
-                )
             }
+        }
+
+        // Definicja wyskakującego menu w miejscu kliknięcia
+        DropdownMenu(
+            expanded = isMenuExpanded,
+            onDismissRequest = { isMenuExpanded = false },
+            modifier = Modifier.background(MaterialTheme.colorScheme.surface)
+        ) {
+            DropdownMenuItem(
+                text = { Text("Zmień nazwę") },
+                onClick = { 
+                    isMenuExpanded = false 
+                    // Tutaj w przyszłości dodamy logikę okna dialogowego zmiany nazwy
+                }
+            )
+            DropdownMenuItem(
+                text = { Text("Usuń", color = Color.Red) },
+                onClick = { 
+                    isMenuExpanded = false 
+                    // Tutaj w przyszłości dodamy usuwanie pliku przez File(file.path).delete()
+                }
+            )
+            DropdownMenuItem(
+                text = { Text("Szczegóły") },
+                onClick = { 
+                    isMenuExpanded = false 
+                    // Tutaj w przyszłości dodamy podgląd pełnej ścieżki i dokładnego rozmiaru
+                }
+            )
         }
     }
 }
+
 
 @Composable
 fun MediaPlayerView(file: FileItem) {
