@@ -40,7 +40,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-// Szybkie i bezpieczne kopiowanie plików oraz całych folderów strumieniem Javy
+// Stabilne kopiowanie struktury plików dostosowane pod ograniczenia darmowych maszyn GitHub
 suspend fun copyFileAndDirectory(source: File, destination: File) = withContext(Dispatchers.IO) {
     if (source.isDirectory) {
         if (!destination.exists()) destination.mkdirs()
@@ -61,19 +61,20 @@ fun FileExplorerScreen(repository: FileRepository) {
     val rootPath = repository.getRootDirectory()
     var currentMode by remember { mutableStateOf("DASHBOARD") }
     var currentPath by remember { mutableStateOf(rootPath) }
-    var files by remember { mutableStateOf(emptyList<FileItem>()) }
     var activeMediaFile by remember { mutableStateOf<FileItem?>(null) }
 
     var clipboardMode by remember { mutableStateOf<String?>(null) }
     var clipboardFile by remember { mutableStateOf<FileItem?>(null) }
+    
+    // Kluczowa zmiana: flaga wymuszająca odświeżenie danych bez zapętlenia typów
+    var refreshTrigger by remember { mutableStateOf(0) }
     val coroutineScope = rememberCoroutineScope()
 
-    // Bezpieczne ładowanie plików bezpośrednio wewnątrz efektu (eliminuje problem rekurencji)
-    LaunchedEffect(currentPath, currentMode) {
-        if (currentMode == "BROWSER") {
-            files = repository.listFiles(currentPath)
-        }
+    // Bezpieczne pobieranie stanu plików przy użyciu produceState (rozwiązuje błąd kompilatora)
+    val filesState = produceState(initialValue = emptyList<FileItem>(), currentPath, currentMode, refreshTrigger) {
+        value = if (currentMode == "BROWSER") repository.listFiles(currentPath) else emptyList()
     }
+    val files = filesState.value
 
     BackHandler(enabled = currentMode == "BROWSER" || activeMediaFile != null) {
         if (activeMediaFile != null) {
@@ -158,7 +159,7 @@ fun FileExplorerScreen(repository: FileRepository) {
                                     }
                                     clipboardMode = null
                                     clipboardFile = null
-                                    files = repository.listFiles(currentPath)
+                                    refreshTrigger++ // Wymuszenie bezpiecznego przeładowania listy plików
                                 }
                             }) { Text("Wklej") }
                         }
@@ -211,7 +212,7 @@ fun FileExplorerScreen(repository: FileRepository) {
                                     onDelete = {
                                         coroutineScope.launch {
                                             withContext(Dispatchers.IO) { File(file.path).deleteRecursively() }
-                                            files = repository.listFiles(currentPath)
+                                            refreshTrigger++
                                         }
                                     },
                                     onClick = {
@@ -233,7 +234,6 @@ fun FileExplorerScreen(repository: FileRepository) {
         }
     }
 }
-// Ikony rysowane wektorowo - zoptymalizowane pod limit pamięci RAM w GitHub Actions
 val FolderIcon: ImageVector
     get() = ImageVector.Builder(name = "Folder", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
         path(fill = SolidColor(Color.White)) {
