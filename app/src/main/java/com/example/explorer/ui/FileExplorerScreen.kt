@@ -71,9 +71,9 @@ fun FileRow(file: FileItem, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
-            imageVector = if (file.isDirectory) Icons.Default.Folder else Icons.Default.InsertDriveFile,
-            contentDescription = null,
-            tint = if (file.isDirectory) Color.Yellow else Color.Gray
+        imageVector = if (file.isDirectory) Icons.Default.Home else Icons.Default.Share,
+        contentDescription = null,
+        tint = if (file.isDirectory) Color(0xFFFFCA28) else Color.Gray
         )
         Spacer(modifier = Modifier.width(16.dp))
         Column {
