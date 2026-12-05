@@ -59,8 +59,9 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.5.0")
     
     // Media Player
-    implementation("com.google.android.exoplayer:exoplayer:2.19.1")
-    
+    implementation("androidx.media3:media3-exoplayer:1.2.1")
+
+
     // Networking
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("commons-net:commons-net:3.10.0")
