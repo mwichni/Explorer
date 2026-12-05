@@ -12,10 +12,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -27,21 +29,22 @@ import com.example.explorer.repository.FileRepository
 import com.example.explorer.ui.FileExplorerScreen
 import com.example.explorer.ui.theme.ExplorerTheme
 
-
 class MainActivity : ComponentActivity() {
     
     private lateinit var fileRepository: FileRepository
     private var hasPermissionState by mutableStateOf(false)
+    private var showDialogState by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         
         fileRepository = FileRepository(this)
         
-        // KROK 1: Najpierw sprawdzamy stan. Jeśli uprawnienia już są, aktualizujemy stan.
-        // Jeśli ich nie ma, NIE WYWOŁUJEMY tutaj startActivity.
+        // Bezpieczne sprawdzenie przy starcie - brak intencji, brak zwiechy
         if (isStoragePermissionGranted()) {
             hasPermissionState = true
+        } else {
+            showDialogState = true
         }
         
         setContent {
@@ -53,11 +56,6 @@ class MainActivity : ComponentActivity() {
                     if (hasPermissionState) {
                         FileExplorerScreen(fileRepository)
                     } else {
-                        // KROK 2: Wywołujemy zapytanie o uprawnienia dopiero po narysowaniu UI
-                        LaunchedEffect(Unit) {
-                            checkAndRequestStoragePermission()
-                        }
-
                         Box(
                             modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.Center
@@ -65,6 +63,23 @@ class MainActivity : ComponentActivity() {
                             Text(
                                 text = "Oczekiwanie na uprawnienia do pamięci...",
                                 style = MaterialTheme.typography.bodyLarge
+                            )
+                        }
+
+                        // Bezpieczne okno dialogowe wbudowane w Compose
+                        if (showDialogState) {
+                            AlertDialog(
+                                onDismissRequest = { },
+                                title = { Text("Wymagane uprawnienia") },
+                                text = { Text("Aplikacja Explorer potrzebuje dostępu do plików, aby móc je wyświetlić. Przejdź do ustawień i nadaj uprawnienie.") },
+                                confirmButton = {
+                                    Button(onClick = {
+                                        showDialogState = false
+                                        triggerPermissionIntent()
+                                    }) {
+                                        Text("Przejdź do ustawień")
+                                    }
+                                }
                             )
                         }
                     }
@@ -75,8 +90,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Kiedy użytkownik wróci z ustawień systemu, ekran sam się odświeży
         if (isStoragePermissionGranted()) {
             hasPermissionState = true
+            showDialogState = false
         }
     }
 
@@ -85,47 +102,37 @@ class MainActivity : ComponentActivity() {
             Environment.isExternalStorageManager()
         } else {
             val read = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE)
-            val write = ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE)
-            read == PackageManager.PERMISSION_GRANTED && write == PackageManager.PERMISSION_GRANTED
+            read == PackageManager.PERMISSION_GRANTED
         }
     }
 
-    private fun checkAndRequestStoragePermission() {
-            if (isStoragePermissionGranted()) {
-            hasPermissionState = true
-            return
-        }
-
+    private fun triggerPermissionIntent() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        try {
-            // POPRAWNE TWORZENIE URI: Używamy fromParts zamiast parse
-            val uri = Uri.fromParts("package", packageName, null)
-            val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
-                data = uri
-            }
-            startActivity(intent)
-            } catch (e: Exception) {
-            // Awaryjne wyjście, jeśli powyższy ekran z jakiegoś powodu nie zadziała
             try {
-                val intent = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
-                startActivity(intent)
-            } catch (anfe: Exception) {
-                // Całkowicie bezpieczny fallback dla nietypowych nakładek systemowych
-                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
                     data = Uri.fromParts("package", packageName, null)
                 }
                 startActivity(intent)
+            } catch (e: Exception) {
+                try {
+                    val intent = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+                    startActivity(intent)
+                } catch (anfe: Exception) {
+                    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.fromParts("package", packageName, null)
+                    }
+                    startActivity(intent)
+                }
             }
-        }
         } else {
-        ActivityCompat.requestPermissions(
-            this,
-            arrayOf(
-                Manifest.permission.READ_EXTERNAL_STORAGE,
-                Manifest.permission.WRITE_EXTERNAL_STORAGE
-            ),
-            100
-        )
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(
+                    Manifest.permission.READ_EXTERNAL_STORAGE,
+                    Manifest.permission.WRITE_EXTERNAL_STORAGE
+                ),
+                100
+            )
         }
     }
 
