@@ -16,14 +16,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.example.explorer.data.FileItem
 import com.example.explorer.repository.FileRepository
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FileExplorerScreen(repository: FileRepository) {
-    var currentPath by remember { mutableStateOf(repository.getRootDirectory()) }
+    val scope = rememberCoroutineScope()
+    // Zamiast: repository.getRootDirectory()
+    var currentPath by remember { mutableStateOf("/storage/emulated/0") } 
     var files by remember { mutableStateOf(emptyList<FileItem>()) }
+    var scaffoldState by remember { mutableStateOf(ScaffoldState()) } // Note: ScaffoldState is Material 2, using Material 3 approach
 
-    // Wywołuje się bezpiecznie za każdym razem, gdy zmieni się currentPath
     LaunchedEffect(currentPath) {
         files = repository.listFiles(currentPath)
     }
@@ -40,29 +43,17 @@ fun FileExplorerScreen(repository: FileRepository) {
             )
         }
     ) { paddingValues ->
-        if (files.isEmpty()) {
-            // Bezpieczny widok w razie pustego folderu lub braku dostępu
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(text = "Brak plików lub brak dostępu")
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues)
-            ) {
-                items(files) { file ->
-                    FileRow(file) {
-                        if (file.isDirectory) {
-                            currentPath = file.path
-                        } else {
-                            // Handle file click (Open image, video, etc.)
-                        }
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues)
+        ) {
+            items(files) { file ->
+                FileRow(file) {
+                    if (file.isDirectory) {
+                        currentPath = file.path
+                    } else {
+                        // Handle file click (Open image, video, etc.)
                     }
                 }
             }
@@ -82,17 +73,18 @@ fun FileRow(file: FileItem, onClick: () -> Unit) {
         Icon(
             imageVector = if (file.isDirectory) Icons.Default.Folder else Icons.Default.InsertDriveFile,
             contentDescription = null,
-            tint = if (file.isDirectory) Color(0xFFFFCA28) else Color.Gray // Przyjemniejszy żółty dla folderu
+            tint = if (file.isDirectory) Color.Yellow else Color.Gray
         )
         Spacer(modifier = Modifier.width(16.dp))
         Column {
             Text(text = file.name, style = MaterialTheme.typography.bodyLarge)
-            if (!file.isDirectory) {
-                Text(
-                    text = "${file.size / 1024} KB",
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
+            Text(
+                text = if (file.isDirectory) "" else "${file.size / 1024} KB",
+                style = MaterialTheme.typography.bodySmall
+            )
         }
     }
 }
+
+// Dummy ScaffoldState for compilation purposes in the snippet
+class ScaffoldState
