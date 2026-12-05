@@ -190,7 +190,7 @@ fun MediaPlayerView(file: FileItem) {
                             setMediaController(controller)
                         }
                     },
-                    modifier = Modifier.size(1.dp) // Ukryty miniaturowy odtwarzacz dla samego dźwięku
+                    modifier = Modifier.fillMaxSize() // Ukryty miniaturowy odtwarzacz dla samego dźwięku
                 )
                 Text(text = "Użyj panelu sterowania na dole, aby przewijać", style = MaterialTheme.typography.bodySmall)
             }
