@@ -1,6 +1,7 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose") version "2.0.0"
 }
 
 android {
@@ -40,10 +41,6 @@ android {
     }
     buildFeatures {
         compose = true
-    }
-    composeOptions {
-        // Wersja 1.5.8 jest idealnie dopasowana do domyślnego kompilatora Kotlin w projektach
-        kotlinCompilerExtensionVersion = "1.5.14"
     }
     packaging {
         resources {
