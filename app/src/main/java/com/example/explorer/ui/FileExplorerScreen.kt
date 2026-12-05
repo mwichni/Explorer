@@ -144,41 +144,28 @@ fun FileExplorerScreen(repository: FileRepository) {
     }
 }
 // Wektory rysujące prawdziwy kształt folderu i pliku z zakładką
+// Poprawne, zoptymalizowane pod GitHub Actions ikony z wypełnieniem białym
 val FolderIcon: ImageVector
     get() = ImageVector.Builder(name = "Folder", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
-        path(fill = SolidColor(Color.Unspecified)) {
-            moveTo(10f, 4f)
-            lineTo(4f, 4f)
-            curveTo(2.9f, 4f, 2.01f, 4.9f, 2.01f, 6f)
+        path(fill = SolidColor(Color.White)) { // Zmienione z Color.Unspecified na Color.White
+            moveTo(2f, 6f)
             lineTo(2f, 18f)
-            curveTo(2f, 19.1f, 2.9f, 20f, 4f, 20f)
-            lineTo(20f, 20f)
-            curveTo(21.1f, 20f, 22f, 19.1f, 22f, 18f)
+            lineTo(22f, 18f)
             lineTo(22f, 8f)
-            curveTo(22f, 6.9f, 21.1f, 6f, 20f, 6f)
-            lineTo(12f, 6f)
-            lineTo(10f, 4f)
+            lineTo(12f, 8f)
+            lineTo(10f, 6f)
             close()
         }
     }.build()
 
 val FileIcon: ImageVector
     get() = ImageVector.Builder(name = "File", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
-        path(fill = SolidColor(Color.Unspecified)) {
-            moveTo(14f, 2f)
-            lineTo(6f, 2f)
-            curveTo(4.9f, 2f, 4f, 2.9f, 4f, 4f)
-            lineTo(4f, 20f)
-            curveTo(4f, 21.1f, 4.9f, 22f, 6f, 22f)
+        path(fill = SolidColor(Color.White)) { // Zmienione z Color.Unspecified na Color.White
+            moveTo(6f, 2f)
+            lineTo(6f, 22f)
             lineTo(18f, 22f)
-            curveTo(19.1f, 22f, 20f, 21.1f, 20f, 20f)
-            lineTo(20f, 8f)
-            lineTo(14f, 2f)
-            close()
-            moveTo(13f, 9f)
-            lineTo(13f, 3.5f)
-            lineTo(18.5f, 9f)
-            lineTo(13f, 9f)
+            lineTo(18f, 7f)
+            lineTo(13f, 2f)
             close()
         }
     }.build()
