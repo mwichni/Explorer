@@ -39,7 +39,6 @@ class MainActivity : ComponentActivity() {
         
         fileRepository = FileRepository(this)
         
-        // Bezpieczne sprawdzenie przy starcie
         if (isStoragePermissionGranted()) {
             hasPermissionState = true
         } else {
@@ -124,19 +123,9 @@ class MainActivity : ComponentActivity() {
         } else {
             ActivityCompat.requestPermissions(
                 this,
-                arrayOf(
-                    Manifest.permission.READ_EXTERNAL_STORAGE,
-                    Manifest.permission.WRITE_EXTERNAL_STORAGE
-                ),
+                arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE),
                 100
             )
-        }
-    }
-
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 100 && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-            hasPermissionState = true
         }
     }
 }
