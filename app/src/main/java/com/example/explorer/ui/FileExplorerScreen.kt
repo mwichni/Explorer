@@ -68,17 +68,11 @@ fun FileExplorerScreen(repository: FileRepository) {
     var clipboardFile by remember { mutableStateOf<FileItem?>(null) }
     val coroutineScope = rememberCoroutineScope()
 
-    // Poprawnie otypowana funkcja do bezpiecznego odświeżania zawartości ekranu
-    val refreshFiles: () -> Unit = {
-        coroutineScope.launch {
-            if (currentMode == "BROWSER") {
-                files = repository.listFiles(currentPath)
-            }
-        }
-    }
-
+    // Bezpieczne ładowanie plików bezpośrednio wewnątrz efektu (eliminuje problem rekurencji)
     LaunchedEffect(currentPath, currentMode) {
-        refreshFiles()
+        if (currentMode == "BROWSER") {
+            files = repository.listFiles(currentPath)
+        }
     }
 
     BackHandler(enabled = currentMode == "BROWSER" || activeMediaFile != null) {
@@ -164,7 +158,7 @@ fun FileExplorerScreen(repository: FileRepository) {
                                     }
                                     clipboardMode = null
                                     clipboardFile = null
-                                    refreshFiles()
+                                    files = repository.listFiles(currentPath)
                                 }
                             }) { Text("Wklej") }
                         }
@@ -217,7 +211,7 @@ fun FileExplorerScreen(repository: FileRepository) {
                                     onDelete = {
                                         coroutineScope.launch {
                                             withContext(Dispatchers.IO) { File(file.path).deleteRecursively() }
-                                            refreshFiles()
+                                            files = repository.listFiles(currentPath)
                                         }
                                     },
                                     onClick = {
