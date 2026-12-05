@@ -5,6 +5,7 @@ import android.widget.VideoView
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -39,7 +40,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-// Kopiowanie strumieniowe optymalne pod limity GitHub Actions
+// Szybkie i bezpieczne kopiowanie plików oraz całych folderów strumieniem Javy
 suspend fun copyFileAndDirectory(source: File, destination: File) = withContext(Dispatchers.IO) {
     if (source.isDirectory) {
         if (!destination.exists()) destination.mkdirs()
@@ -67,10 +68,17 @@ fun FileExplorerScreen(repository: FileRepository) {
     var clipboardFile by remember { mutableStateOf<FileItem?>(null) }
     val coroutineScope = rememberCoroutineScope()
 
-    LaunchedEffect(currentPath, currentMode) {
-        if (currentMode == "BROWSER") {
-            files = repository.listFiles(currentPath)
+    // Poprawnie otypowana funkcja do bezpiecznego odświeżania zawartości ekranu
+    val refreshFiles: () -> Unit = {
+        coroutineScope.launch {
+            if (currentMode == "BROWSER") {
+                files = repository.listFiles(currentPath)
+            }
         }
+    }
+
+    LaunchedEffect(currentPath, currentMode) {
+        refreshFiles()
     }
 
     BackHandler(enabled = currentMode == "BROWSER" || activeMediaFile != null) {
@@ -156,7 +164,7 @@ fun FileExplorerScreen(repository: FileRepository) {
                                     }
                                     clipboardMode = null
                                     clipboardFile = null
-                                    files = repository.listFiles(currentPath)
+                                    refreshFiles()
                                 }
                             }) { Text("Wklej") }
                         }
@@ -209,7 +217,7 @@ fun FileExplorerScreen(repository: FileRepository) {
                                     onDelete = {
                                         coroutineScope.launch {
                                             withContext(Dispatchers.IO) { File(file.path).deleteRecursively() }
-                                            files = repository.listFiles(currentPath)
+                                            refreshFiles()
                                         }
                                     },
                                     onClick = {
@@ -231,6 +239,7 @@ fun FileExplorerScreen(repository: FileRepository) {
         }
     }
 }
+// Ikony rysowane wektorowo - zoptymalizowane pod limit pamięci RAM w GitHub Actions
 val FolderIcon: ImageVector
     get() = ImageVector.Builder(name = "Folder", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
         path(fill = SolidColor(Color.White)) {
