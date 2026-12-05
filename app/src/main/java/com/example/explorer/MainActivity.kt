@@ -27,6 +27,7 @@ import com.example.explorer.repository.FileRepository
 import com.example.explorer.ui.FileExplorerScreen
 import com.example.explorer.ui.theme.ExplorerTheme
 
+
 class MainActivity : ComponentActivity() {
     
     private lateinit var fileRepository: FileRepository
