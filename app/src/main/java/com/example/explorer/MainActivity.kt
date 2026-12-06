@@ -40,13 +40,11 @@ class MainActivity : ComponentActivity() {
 fun AppNavigation(repository: FileRepository) {
     val context = LocalContext.current
     
-    // Sprawdzamy, czy system przyznał nam już pełny dostęp do plików
     var hasFullAccess by remember { 
         mutableStateOf(Environment.isExternalStorageManager()) 
     }
     var activeVideoUri by remember { mutableStateOf<Uri?>(null) }
 
-    // Sprawdzanie uprawnień przy każdym powrocie użytkownika do aplikacji
     LaunchedEffect(hasFullAccess) {
         if (!hasFullAccess) {
             hasFullAccess = Environment.isExternalStorageManager()
@@ -61,7 +59,6 @@ fun AppNavigation(repository: FileRepository) {
             )
         }
         hasFullAccess -> {
-            // Przekazujemy czystą ścieżkę tekstową zamiast drzewa SAF
             MainBrowserScreen(
                 rootPath = repository.getRootPath(),
                 repository = repository,
@@ -69,7 +66,6 @@ fun AppNavigation(repository: FileRepository) {
             )
         }
         else -> {
-            // Ekran żądania dostępu do wszystkich plików
             Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
