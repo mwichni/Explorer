@@ -51,49 +51,45 @@ fun AppNavigation(repository: FileRepository) {
         }
     }
 
-    when {
-        activeVideoUri != null -> {
-            VideoPlayerScreen(
-                fileUri = activeVideoUri!!,
-                onDismiss = { activeVideoUri = null }
-            )
-        }
-        hasFullAccess -> {
-            MainBrowserScreen(
-                rootPath = repository.getRootPath(),
-                repository = repository,
-                onVideoClick = { videoUri -> activeVideoUri = videoUri }
-            )
-        }
-        else -> {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = "Wymagany pełny dostęp",
-                        style = MaterialTheme.typography.headlineMedium,
-                        modifier = Modifier.padding(bottom = 16.dp)
-                    )
-                    Text(
-                        text = "Aby zarządzać całą pamięcią urządzenia, zezwól na dostęp w ustawieniach systemu.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(horizontal = 32.dp, bottom = 24.dp)
-                    )
-                    Button(onClick = {
-                        try {
-                            val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
-                                data = Uri.parse("package:${context.packageName}")
-                            }
-                            context.startActivity(intent)
-                        } catch (e: Exception) {
-                            val intent = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
-                            context.startActivity(intent)
+    if (activeVideoUri != null) {
+        VideoPlayerScreen(
+            fileUri = activeVideoUri!!,
+            onDismiss = { activeVideoUri = null }
+        )
+    } else if (hasFullAccess) {
+        MainBrowserScreen(
+            rootPath = repository.getRootPath(),
+            repository = repository,
+            onVideoClick = { videoUri -> activeVideoUri = videoUri }
+        )
+    } else {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = "Wymagany pełny dostęp",
+                    style = MaterialTheme.typography.headlineMedium,
+                    modifier = Modifier.padding(bottom = 16.dp)
+                )
+                Text(
+                    text = "Aby zarządzać całą pamięcią urządzenia, zezwól na dostęp w ustawieniach systemu.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = 32.dp, bottom = 24.dp)
+                )
+                Button(onClick = {
+                    try {
+                        val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                            data = Uri.parse("package:${context.packageName}")
                         }
-                    }) {
-                        Text("Przejdź do Ustawień")
+                        context.startActivity(intent)
+                    } catch (e: Exception) {
+                        val intent = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+                        context.startActivity(intent)
                     }
+                }) {
+                    Text("Przejdź do Ustawień")
                 }
             }
         }
