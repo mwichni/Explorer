@@ -10,26 +10,18 @@ import java.io.IOException
 
 class FileRepository(private val context: Context) {
 
-    /**
-     * Pobiera zawartość katalogu wskazanego przez rootUri lub dowolny podkatalog (currentDirUri).
-     * Działa w pełni asynchronicznie na wątku IO.
-     */
     suspend fun getFiles(rootUri: Uri, currentDirUri: Uri? = null): List<FileItem> = withContext(Dispatchers.IO) {
         val fileList = mutableListOf<FileItem>()
         val resolver = context.contentResolver
-
-        // Jeśli currentDirUri nie zostało podane, czytamy główny katalog (root)
         val targetUri = currentDirUri ?: rootUri
         
         try {
-            // Ustalamy dokument ID dla wybranego podfolderu
             val documentId = if (currentDirUri != null) {
                 DocumentsContract.getDocumentId(targetUri)
             } else {
                 DocumentsContract.getTreeDocumentId(rootUri)
             }
 
-            // Budujemy URI wskazujące na dzieci (zawartość) tego katalogu
             val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(rootUri, documentId)
 
             val projection = arrayOf(
@@ -52,7 +44,6 @@ class FileRepository(private val context: Context) {
                     val size = if (!cursor.isNull(sizeIndex)) cursor.getLong(sizeIndex) else 0L
 
                     val isDir = mimeType == DocumentsContract.Document.MIME_TYPE_DIR
-                    // Tworzymy unikalne, poprawne URI dla pliku/folderu potomnego
                     val childUri = DocumentsContract.buildDocumentUriUsingTree(rootUri, childId)
 
                     fileList.add(
@@ -67,10 +58,10 @@ class FileRepository(private val context: Context) {
             }
         } catch (e: Exception) {
             e.printStackTrace()
-            throw IOException("Nie udało się odczytać zawartości katalogu przez SAF", e)
+            // Zwracamy pustą listę zamiast crashować lub zawieszać aplikację
+            return@withContext emptyList<FileItem>()
         }
 
-        // Sortowanie: najpierw katalogi alfabetycznie, potem pliki alfabetycznie
         return@withContext fileList.sortedWith(
             compareBy<FileItem> { !it.isDirectory }.thenBy { it.name.lowercase() }
         )

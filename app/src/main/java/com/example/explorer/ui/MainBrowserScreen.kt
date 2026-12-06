@@ -42,17 +42,22 @@ fun MainBrowserScreen(
     var isLoading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(rootUri, currentDirectoryUri) {
+        LaunchedEffect(rootUri, currentDirectoryUri) {
         isLoading = true
         errorMessage = null
-        try {
-            fileItems = repository.getFiles(rootUri, currentDirectoryUri)
-        } catch (e: Exception) {
-            errorMessage = e.localizedMessage ?: "Błąd odczytu katalogu"
-        } finally {
-            isLoading = false
+        // Wymuszamy uruchomienie na wątku tła bezpośrednio z poziomu efektu Compose
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                val result = repository.getFiles(rootUri, currentDirectoryUri)
+                fileItems = result
+            } catch (e: Exception) {
+                errorMessage = e.localizedMessage ?: "Błąd odczytu katalogu"
+            } finally {
+                isLoading = false
+            }
         }
     }
+
 
     BackHandler(enabled = directoryStack.isNotEmpty()) {
         directoryStack.removeLast()
