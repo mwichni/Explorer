@@ -2,7 +2,7 @@ package com.example.explorer.repository
 
 import android.content.Context
 import android.net.Uri
-import android.provider.DocumentsContract
+import androidx.documentfile.provider.DocumentFile
 import com.example.explorer.data.FileItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -10,46 +10,34 @@ import java.io.IOException
 
 class FileRepository(private val context: Context) {
 
+    /**
+     * Pobiera zawartość katalogu za pomocą bezpiecznej klasy DocumentFile.
+     * Zapobiega to bezpośredniemu blokowaniu wątków przez zapytania do kursora systemowego.
+     */
     suspend fun getFiles(rootUri: Uri, currentDirUri: Uri? = null): List<FileItem> = withContext(Dispatchers.IO) {
         val fileList = mutableListOf<FileItem>()
-        val resolver = context.contentResolver
-        val targetUri = currentDirUri ?: rootUri
         
         try {
-            val documentId = if (currentDirUri != null) {
-                DocumentsContract.getDocumentId(targetUri)
-            } else {
-                DocumentsContract.getTreeDocumentId(rootUri)
-            }
-
-            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(rootUri, documentId)
-
-            val projection = arrayOf(
-                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-                DocumentsContract.Document.COLUMN_MIME_TYPE,
-                DocumentsContract.Document.COLUMN_SIZE
-            )
-
-            resolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
-                val idIndex = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-                val nameIndex = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-                val mimeIndex = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
-                val sizeIndex = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
-
-                while (cursor.moveToNext()) {
-                    val childId = cursor.getString(idIndex)
-                    val name = cursor.getString(nameIndex) ?: "Nieznany plik"
-                    val mimeType = cursor.getString(mimeIndex)
-                    val size = if (!cursor.isNull(sizeIndex)) cursor.getLong(sizeIndex) else 0L
-
-                    val isDir = mimeType == DocumentsContract.Document.MIME_TYPE_DIR
-                    val childUri = DocumentsContract.buildDocumentUriUsingTree(rootUri, childId)
-
+            // Ustalamy, czy czytamy katalog główny (root), czy podkatalog
+            val targetUri = currentDirUri ?: rootUri
+            
+            // Pobieramy reprezentację katalogu jako obiekt DocumentFile
+            val directory = DocumentFile.fromTreeUri(context, targetUri)
+            
+            if (directory != null && directory.isDirectory) {
+                // Metoda listFiles() jest bezpieczna i w pełni zaimplementowana w SDK Androida
+                val files = directory.listFiles()
+                
+                for (file in files) {
+                    val name = file.name ?: "Nieznany plik"
+                    val uri = file.uri
+                    val isDir = file.isDirectory
+                    val size = if (!isDir) file.length() else 0L
+                    
                     fileList.add(
                         FileItem(
                             name = name,
-                            uri = childUri,
+                            uri = uri,
                             isDirectory = isDir,
                             size = size
                         )
@@ -58,10 +46,11 @@ class FileRepository(private val context: Context) {
             }
         } catch (e: Exception) {
             e.printStackTrace()
-            // Zwracamy pustą listę zamiast crashować lub zawieszać aplikację
+            // Zwrócenie pustej listy zapobiega zawieszeniu interfejsu (ANR)
             return@withContext emptyList<FileItem>()
         }
 
+        // Sortowanie: najpierw foldery, potem pliki alfabetycznie
         return@withContext fileList.sortedWith(
             compareBy<FileItem> { !it.isDirectory }.thenBy { it.name.lowercase() }
         )
