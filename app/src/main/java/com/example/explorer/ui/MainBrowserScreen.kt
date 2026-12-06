@@ -41,18 +41,25 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 // Bezpieczne i wydajne kopiowanie plików strumieniem Javy dopasowane do darmowych maszyn GitHub
-suspend fun copyFileAndDirectory(source: File, destination: File) = withContext(Dispatchers.IO) {
-    if (source.isDirectory) {
-        if (!destination.exists()) destination.mkdirs()
-        source.listFiles()?.forEach { child -> copyFileAndDirectory(child, File(destination, child.name)) }
-    } else {
-        FileInputStream(source).use { input ->
-            FileOutputStream(destination).use { output ->
-                input.channel.transferTo(0, input.channel.size(), output.channel)
+suspend fun copyFileAndDirectory(source: File, destination: File): Unit {
+    withContext(Dispatchers.IO) {
+        if (source.isDirectory) {
+            if (!destination.exists()) {
+                destination.mkdirs()
+            }
+            source.listFiles()?.forEach { child -> 
+                copyFileAndDirectory(child, File(destination, child.name)) 
+            }
+        } else {
+            FileInputStream(source).use { input ->
+                FileOutputStream(destination).use { output ->
+                    input.channel.transferTo(0, input.channel.size(), output.channel)
+                }
             }
         }
     }
 }
+
 
 val FolderIcon: ImageVector get() = ImageVector.Builder(name = "Folder", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply { path(fill = SolidColor(Color.White)) { moveTo(2f, 6f); lineTo(2f, 18f); lineTo(22f, 18f); lineTo(22f, 8f); lineTo(12f, 8f); lineTo(10f, 6f); close() } }.build()
 val FileIcon: ImageVector get() = ImageVector.Builder(name = "File", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply { path(fill = SolidColor(Color.White)) { moveTo(6f, 2f); lineTo(6f, 22f); lineTo(18f, 22f); lineTo(18f, 7f); lineTo(13f, 2f); close() } }.build()
