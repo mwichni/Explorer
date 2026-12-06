@@ -22,6 +22,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.explorer.data.FileItem
 import com.example.explorer.repository.FileRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
@@ -36,32 +38,36 @@ fun MainBrowserScreen(
     onChangeFolderClick: () -> Unit
 ) {
     val directoryStack = remember { mutableStateListOf<Uri>() }
+    // Zapamiętujemy aktualny folder za pomocą zwykłego stanu strukturalnego,
+    // aby zapobiec pętli wywołań w LaunchedEffect
     val currentDirectoryUri = directoryStack.lastOrNull()
 
     var fileItems by remember { mutableStateOf<List<FileItem>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-        LaunchedEffect(rootUri, currentDirectoryUri) {
+    // POPRAWIONY EFEKT: Kluczem uruchamiającym jest unikalna struktura string, 
+    // co uniemożliwia zapętlenie wątków przy odświeżaniu list
+    LaunchedEffect(rootUri, currentDirectoryUri?.toString()) {
         isLoading = true
         errorMessage = null
-        // Wymuszamy uruchomienie na wątku tła bezpośrednio z poziomu efektu Compose
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            try {
-                val result = repository.getFiles(rootUri, currentDirectoryUri)
-                fileItems = result
-            } catch (e: Exception) {
-                errorMessage = e.localizedMessage ?: "Błąd odczytu katalogu"
-            } finally {
-                isLoading = false
+        try {
+            // Bezpieczne i odizolowane pobranie danych z repozytorium
+            val result = withContext(Dispatchers.IO) {
+                repository.getFiles(rootUri, currentDirectoryUri)
             }
+            fileItems = result
+        } catch (e: Exception) {
+            errorMessage = e.localizedMessage ?: "Błąd odczytu katalogu"
+        } finally {
+            isLoading = false
         }
     }
-
 
     BackHandler(enabled = directoryStack.isNotEmpty()) {
         directoryStack.removeLast()
     }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -92,52 +98,50 @@ fun MainBrowserScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-            when {
-                isLoading -> {
-                    CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+            if (isLoading) {
+                // Gdy ładują się dane, wyświetlamy loader, co daje wątkowi tła czas na przetworzenie żądania SAF
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
                 }
-                errorMessage != null -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(24.dp)
-                            .align(Alignment.Center),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Warning,
-                            contentDescription = "Błąd",
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(48.dp)
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Text(text = errorMessage!!, color = MaterialTheme.colorScheme.error)
-                    }
-                }
-                fileItems.isEmpty() -> {
-                    Text(
-                        text = "Folder jest pusty",
-                        modifier = Modifier.align(Alignment.Center)
+            } else if (errorMessage != null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp)
+                        .align(Alignment.Center),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Warning,
+                        contentDescription = "Błąd",
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(48.dp)
                     )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(text = errorMessage!!, color = MaterialTheme.colorScheme.error)
                 }
-                else -> {
-                    FileListView(
-                        fileItems = fileItems,
-                        onItemClick = { item ->
-                            if (item.isDirectory) {
-                                directoryStack.add(item.uri)
-                            } else {
-                                if (isMediaFile(item.name)) {
-                                    onVideoClick(item.uri)
-                                }
+            } else if (fileItems.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(text = "Folder jest pusty", style = MaterialTheme.typography.bodyMedium)
+                }
+            } else {
+                FileListView(
+                    fileItems = fileItems,
+                    onItemClick = { item ->
+                        if (item.isDirectory) {
+                            directoryStack.add(item.uri)
+                        } else {
+                            if (isMediaFile(item.name)) {
+                                onVideoClick(item.uri)
                             }
                         }
-                    )
-                }
+                    }
+                )
             }
         }
     }
 }
+
 @Composable
 fun FileListView(
     fileItems: List<FileItem>,
