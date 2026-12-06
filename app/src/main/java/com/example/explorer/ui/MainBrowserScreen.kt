@@ -27,28 +27,29 @@ import com.example.explorer.data.FileItem
 import com.example.explorer.repository.FileRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainBrowserScreen(
-    rootUri: Uri,
+    rootPath: String,
     repository: FileRepository,
-    onVideoClick: (Uri) -> Unit,
-    onChangeFolderClick: () -> Unit
+    onVideoClick: (Uri) -> Unit
 ) {
-    val directoryStack = remember { mutableStateListOf<Uri>() }
-    val currentDirectoryUri = directoryStack.lastOrNull()
+    // Stos nawigacyjny przechowuje teraz czyste ścieżki tekstowe String systemu plików
+    val pathStack = remember { mutableStateListOf<String>() }
+    val currentPath = pathStack.lastOrNull() ?: rootPath
 
     var fileItems by remember { mutableStateOf<List<FileItem>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(rootUri.toString(), currentDirectoryUri?.toString()) {
+    LaunchedEffect(currentPath) {
         isLoading = true
         errorMessage = null
         try {
             val result = withContext(Dispatchers.IO) {
-                repository.getFiles(rootUri, currentDirectoryUri)
+                repository.getFiles(currentPath)
             }
             fileItems = result
         } catch (e: Exception) {
@@ -58,29 +59,24 @@ fun MainBrowserScreen(
         }
     }
 
-    BackHandler(enabled = directoryStack.isNotEmpty()) {
-        directoryStack.removeLast()
+    BackHandler(enabled = pathStack.isNotEmpty()) {
+        pathStack.removeLast()
     }
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
                     Text(
-                        text = if (directoryStack.isEmpty()) "Główny katalog" else "Podkatalog",
+                        text = File(currentPath).name.ifEmpty { "Pamięć wewnętrzna" },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 },
                 navigationIcon = {
-                    if (directoryStack.isNotEmpty()) {
-                        IconButton(onClick = { directoryStack.removeLast() }) {
+                    if (pathStack.isNotEmpty()) {
+                        IconButton(onClick = { pathStack.removeLast() }) {
                             Icon(imageVector = Icons.Default.ArrowBack, contentDescription = "Wstecz")
                         }
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { onChangeFolderClick() }) {
-                        Icon(imageVector = Icons.Default.Build, contentDescription = "Zmień folder")
                     }
                 }
             )
@@ -114,14 +110,18 @@ fun MainBrowserScreen(
                 }
             } else if (fileItems.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(text = "Folder jest pusty", style = MaterialTheme.typography.bodyMedium)
+                    Text(text = "Ten folder jest pusty", style = MaterialTheme.typography.bodyMedium)
                 }
             } else {
                 FileListView(
                     fileItems = fileItems,
                     onItemClick = { item ->
                         if (item.isDirectory) {
-                            directoryStack.add(item.uri)
+                            // Konwertujemy Uri z powrotem na ścieżkę absolutną dla nawigacji
+                            val nextPath = item.uri.path
+                            if (nextPath != null) {
+                                pathStack.add(nextPath)
+                            }
                         } else {
                             if (isMediaFile(item.name)) {
                                 onVideoClick(item.uri)
@@ -198,7 +198,6 @@ fun formatFileSize(size: Long): String {
 fun VideoPlayerScreen(fileUri: Uri, onDismiss: () -> Unit) {
     val context = LocalContext.current
 
-    // Tworzenie i automatyczne przygotowanie odtwarzacza Google ExoPlayer
     val exoPlayer = remember {
         ExoPlayer.Builder(context).build().apply {
             setMediaItem(MediaItem.fromUri(fileUri))
@@ -212,7 +211,6 @@ fun VideoPlayerScreen(fileUri: Uri, onDismiss: () -> Unit) {
             .fillMaxSize()
             .background(Color.Black)
     ) {
-        // Osadzenie natywnego PlayerView od Google wewnątrz struktur Compose
         AndroidView(
             factory = { ctx ->
                 PlayerView(ctx).apply {
@@ -234,7 +232,6 @@ fun VideoPlayerScreen(fileUri: Uri, onDismiss: () -> Unit) {
         }
     }
 
-    // Bezpieczne czyszczenie instancji odtwarzacza po opuszczeniu ekranu filmu
     DisposableEffect(Unit) {
         onDispose {
             exoPlayer.release()
