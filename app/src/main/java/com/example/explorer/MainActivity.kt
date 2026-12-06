@@ -10,7 +10,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -92,9 +91,9 @@ fun AppNavigation() {
         else -> {
             Box(
                 modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
+                contentAlignment = androidx.compose.ui.Alignment.Center
             ) {
-                Column(horizontalAlignment = CenterHorizontally) {
+                Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
                     Text(
                         text = "Menedżer Plików",
                         style = MaterialTheme.typography.headlineMedium,
