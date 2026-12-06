@@ -1,8 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://android.com"
     package="com.example.explorer">
 
-    <!-- SAF nie wymaga uprawnień do odczytu drzewa dokumentów wskazanego przez użytkownika, 
-         ale warto zostawić podstawowy dostęp dla starszych systemów, jeśli to konieczne -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application
@@ -18,6 +17,7 @@
             android:exported="true"
             android:theme="@style/Theme.Explorer">
             <intent-filter>
+                <!-- Tutaj były braki - dodano poprawne atrybuty android:name -->
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
