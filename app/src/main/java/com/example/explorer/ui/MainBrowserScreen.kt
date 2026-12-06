@@ -44,7 +44,7 @@ fun MainBrowserScreen(
     var isLoading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    // Zabezpieczenie klucza: Rzutowanie na toString() uniemożliwia ponowne odpalanie pętli
+    // Efekt pobierania danych reagujący stabilnie na zmiany ścieżek tekstowych URI
     LaunchedEffect(rootUri.toString(), currentDirectoryUri?.toString()) {
         isLoading = true
         errorMessage = null
@@ -63,7 +63,6 @@ fun MainBrowserScreen(
     BackHandler(enabled = directoryStack.isNotEmpty()) {
         directoryStack.removeLast()
     }
-
     Scaffold(
         topBar = {
             TopAppBar(
@@ -136,7 +135,6 @@ fun MainBrowserScreen(
         }
     }
 }
-
 @Composable
 fun FileListView(
     fileItems: List<FileItem>,
@@ -198,10 +196,11 @@ fun formatFileSize(size: Long): String {
     val digitGroups = (Math.log10(size.toDouble()) / Math.log10(1024.0)).toInt()
     return String.format("%.2f %s", size / Math.pow(1024.0, digitGroups.toDouble()), units[digitGroups])
 }
-
 @Composable
 fun VideoPlayerScreen(fileUri: Uri, onDismiss: () -> Unit) {
     val context = LocalContext.current
+    
+    // Inicjalizacja ciężkich procesów wideo C++ następuje dopiero w momencie żądania filmu
     val libVLC = remember { LibVLC(context, arrayListOf("-vvv")) }
     val mediaPlayer = remember { MediaPlayer(libVLC) }
 
@@ -240,6 +239,7 @@ fun VideoPlayerScreen(fileUri: Uri, onDismiss: () -> Unit) {
         }
     }
 
+    // Gwarancja pełnego wyczyszczenia pamięci natywnej RAM po wyjściu z odtwarzacza
     DisposableEffect(Unit) {
         onDispose {
             mediaPlayer.stop()
