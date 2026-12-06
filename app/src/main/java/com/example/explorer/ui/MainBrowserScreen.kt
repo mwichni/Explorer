@@ -1,19 +1,28 @@
 package com.example.explorer.ui
 
 import android.net.Uri
+import android.webkit.MimeTypeMap
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
 import com.example.explorer.data.FileItem
 import com.example.explorer.repository.FileRepository
 import kotlinx.coroutines.Dispatchers
@@ -52,7 +61,6 @@ fun MainBrowserScreen(
     BackHandler(enabled = directoryStack.isNotEmpty()) {
         directoryStack.removeLast()
     }
-
     Scaffold(
         topBar = {
             TopAppBar(
@@ -115,8 +123,9 @@ fun MainBrowserScreen(
                         if (item.isDirectory) {
                             directoryStack.add(item.uri)
                         } else {
-                            // Na czas testu po kliknięciu w plik przekazujemy po prostu jego URI
-                            onVideoClick(item.uri)
+                            if (isMediaFile(item.name)) {
+                                onVideoClick(item.uri)
+                            }
                         }
                     }
                 )
@@ -124,7 +133,6 @@ fun MainBrowserScreen(
         }
     }
 }
-
 @Composable
 fun FileListView(
     fileItems: List<FileItem>,
@@ -139,8 +147,17 @@ fun FileListView(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val icon = if (item.isDirectory) Icons.Default.Home else Icons.Default.Info
-                val iconColor = if (item.isDirectory) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
+                val icon = when {
+                    item.isDirectory -> Icons.Default.Home
+                    isMediaFile(item.name) -> Icons.Default.PlayArrow
+                    else -> Icons.Default.Info
+                }
+
+                val iconColor = if (item.isDirectory) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.secondary
+                }
 
                 Icon(
                     imageVector = icon,
@@ -176,4 +193,67 @@ fun formatFileSize(size: Long): String {
     val units = arrayOf("B", "KB", "MB", "GB", "TB")
     val digitGroups = (Math.log10(size.toDouble()) / Math.log10(1024.0)).toInt()
     return String.format("%.2f %s", size / Math.pow(1024.0, digitGroups.toDouble()), units[digitGroups])
+}
+@Composable
+fun VideoPlayerScreen(fileUri: Uri, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+
+    // Tworzenie i automatyczne przygotowanie odtwarzacza Google ExoPlayer
+    val exoPlayer = remember {
+        ExoPlayer.Builder(context).build().apply {
+            setMediaItem(MediaItem.fromUri(fileUri))
+            prepare()
+            playWhenReady = true
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+    ) {
+        // Osadzenie natywnego PlayerView od Google wewnątrz struktur Compose
+        AndroidView(
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    player = exoPlayer
+                    useController = true
+                }
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+
+        IconButton(
+            onClick = { onDismiss() },
+            modifier = Modifier
+                .padding(16.dp)
+                .align(Alignment.TopStart)
+                .background(Color.Black.copy(alpha = 0.4f), shape = CircleShape)
+        ) {
+            Icon(imageVector = Icons.Default.ArrowBack, contentDescription = "Zamknij", tint = Color.White)
+        }
+    }
+
+    // Bezpieczne czyszczenie instancji odtwarzacza po opuszczeniu ekranu filmu
+    DisposableEffect(Unit) {
+        onDispose {
+            exoPlayer.release()
+        }
+    }
+}
+
+fun isVideoFile(fileName: String): Boolean {
+    val ext = MimeTypeMap.getFileExtensionFromUrl(fileName) ?: fileName.substringAfterLast('.', "")
+    val videoExtensions = setOf("mp4", "mkv", "mov", "webm", "3gp")
+    return videoExtensions.contains(ext.lowercase())
+}
+
+fun isAudioFile(fileName: String): Boolean {
+    val ext = MimeTypeMap.getFileExtensionFromUrl(fileName) ?: fileName.substringAfterLast('.', "")
+    val audioExtensions = setOf("mp3", "wav", "m4a", "aac", "ogg")
+    return audioExtensions.contains(ext.lowercase())
+}
+
+fun isMediaFile(fileName: String): Boolean {
+    return isVideoFile(fileName) || isAudioFile(fileName)
 }

@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.example.explorer.repository.FileRepository
 import com.example.explorer.ui.MainBrowserScreen
+import com.example.explorer.ui.VideoPlayerScreen
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -39,6 +40,7 @@ fun AppNavigation() {
     val repository = remember { FileRepository(context) }
     
     var rootUri by remember { mutableStateOf<Uri?>(null) }
+    var activeVideoUri by remember { mutableStateOf<Uri?>(null) }
     var isPermissionChecked by remember { mutableStateOf(false) }
 
     val folderPickerLauncher = rememberLauncherForActivityResult(
@@ -72,27 +74,35 @@ fun AppNavigation() {
         }
     }
 
-    // Usunięto warunek activeVideoUri != null, aby wyczyścić odwołania do playera
-    if (rootUri != null) {
-        MainBrowserScreen(
-            rootUri = rootUri!!,
-            repository = repository,
-            onVideoClick = { /* Na czas testu kliknięcie nic nie robi */ },
-            onChangeFolderClick = { folderPickerLauncher.launch(null) }
-        )
-    } else {
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = "Menedżer Plików",
-                    style = MaterialTheme.typography.headlineMedium,
-                    modifier = Modifier.padding(bottom = 16.dp)
-                )
-                Button(onClick = { folderPickerLauncher.launch(null) }) {
-                    Text("Wybierz Folder Bazowy")
+    when {
+        activeVideoUri != null -> {
+            VideoPlayerScreen(
+                fileUri = activeVideoUri!!,
+                onDismiss = { activeVideoUri = null }
+            )
+        }
+        rootUri != null -> {
+            MainBrowserScreen(
+                rootUri = rootUri!!,
+                repository = repository,
+                onVideoClick = { videoUri -> activeVideoUri = videoUri },
+                onChangeFolderClick = { folderPickerLauncher.launch(null) }
+            )
+        }
+        else -> {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = CenterHorizontally) {
+                    Text(
+                        text = "Menedżer Plików",
+                        style = MaterialTheme.typography.headlineMedium,
+                        modifier = Modifier.padding(bottom = 16.dp)
+                    )
+                    Button(onClick = { folderPickerLauncher.launch(null) }) {
+                        Text("Wybierz Folder Bazowy")
+                    }
                 }
             }
         }
