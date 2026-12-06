@@ -38,21 +38,17 @@ fun MainBrowserScreen(
     onChangeFolderClick: () -> Unit
 ) {
     val directoryStack = remember { mutableStateListOf<Uri>() }
-    // Zapamiętujemy aktualny folder za pomocą zwykłego stanu strukturalnego,
-    // aby zapobiec pętli wywołań w LaunchedEffect
     val currentDirectoryUri = directoryStack.lastOrNull()
 
     var fileItems by remember { mutableStateOf<List<FileItem>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    // POPRAWIONY EFEKT: Kluczem uruchamiającym jest unikalna struktura string, 
-    // co uniemożliwia zapętlenie wątków przy odświeżaniu list
-    LaunchedEffect(rootUri, currentDirectoryUri?.toString()) {
+    // Zabezpieczenie klucza: Rzutowanie na toString() uniemożliwia ponowne odpalanie pętli
+    LaunchedEffect(rootUri.toString(), currentDirectoryUri?.toString()) {
         isLoading = true
         errorMessage = null
         try {
-            // Bezpieczne i odizolowane pobranie danych z repozytorium
             val result = withContext(Dispatchers.IO) {
                 repository.getFiles(rootUri, currentDirectoryUri)
             }
@@ -99,7 +95,6 @@ fun MainBrowserScreen(
                 .padding(paddingValues)
         ) {
             if (isLoading) {
-                // Gdy ładują się dane, wyświetlamy loader, co daje wątkowi tła czas na przetworzenie żądania SAF
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
@@ -203,6 +198,7 @@ fun formatFileSize(size: Long): String {
     val digitGroups = (Math.log10(size.toDouble()) / Math.log10(1024.0)).toInt()
     return String.format("%.2f %s", size / Math.pow(1024.0, digitGroups.toDouble()), units[digitGroups])
 }
+
 @Composable
 fun VideoPlayerScreen(fileUri: Uri, onDismiss: () -> Unit) {
     val context = LocalContext.current
