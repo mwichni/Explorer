@@ -40,7 +40,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-// Szybkie i bezpieczne kopiowanie plików oraz całych folderów strumieniem Javy
+// Bezpieczne i wydajne kopiowanie plików strumieniem Javy dopasowane do darmowych maszyn GitHub
 suspend fun copyFileAndDirectory(source: File, destination: File) = withContext(Dispatchers.IO) {
     if (source.isDirectory) {
         if (!destination.exists()) destination.mkdirs()
@@ -59,17 +59,21 @@ fun FileExplorerScreen(repository: FileRepository) {
     val rootPath = repository.getRootDirectory()
     var currentMode by remember { mutableStateOf("DASHBOARD") }
     var currentPath by remember { mutableStateOf(rootPath) }
+    var files by remember { mutableStateOf(emptyList<FileItem>()) } // Klasyczny, czysty stan
     var activeMediaFile by remember { mutableStateOf<FileItem?>(null) }
     var clipboardMode by remember { mutableStateOf<String?>(null) }
     var clipboardFile by remember { mutableStateOf<FileItem?>(null) }
     var refreshTrigger by remember { mutableStateOf(0) }
     val coroutineScope = rememberCoroutineScope()
 
-    // Bezpieczne pobieranie stanu plików przy użyciu produceState (rozwiązuje błąd kompilatora)
-    val filesState = produceState(initialValue = emptyList<FileItem>(), currentPath, currentMode, refreshTrigger) {
-        value = if (currentMode == "BROWSER") repository.listFiles(currentPath) else emptyList()
+    // Tradycyjny, liniowy LaunchedEffect - bez zmiennych pośrednich i bez błędu rekurencji
+    LaunchedEffect(currentPath, currentMode, refreshTrigger) {
+        if (currentMode == "BROWSER") {
+            files = repository.listFiles(currentPath)
+        } else {
+            files = emptyList()
+        }
     }
-    val files = filesState.value
 
     BackHandler(enabled = currentMode == "BROWSER" || activeMediaFile != null) {
         if (activeMediaFile != null) activeMediaFile = null
