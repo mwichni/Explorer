@@ -36,7 +36,6 @@ fun MainBrowserScreen(
     repository: FileRepository,
     onVideoClick: (Uri) -> Unit
 ) {
-    // Stos nawigacyjny przechowuje teraz czyste ścieżki tekstowe String systemu plików
     val pathStack = remember { mutableStateListOf<String>() }
     val currentPath = pathStack.lastOrNull() ?: rootPath
 
@@ -85,7 +84,10 @@ fun MainBrowserScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(paddingValues)
+                .padding(
+                    top = paddingValues.calculateTopPadding(),
+                    bottom = paddingValues.calculateBottomPadding()
+                )
         ) {
             if (isLoading) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -117,7 +119,6 @@ fun MainBrowserScreen(
                     fileItems = fileItems,
                     onItemClick = { item ->
                         if (item.isDirectory) {
-                            // Konwertujemy Uri z powrotem na ścieżkę absolutną dla nawigacji
                             val nextPath = item.uri.path
                             if (nextPath != null) {
                                 pathStack.add(nextPath)
