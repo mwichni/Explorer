@@ -53,20 +53,80 @@ suspend fun copyFileAndDirectory(source: File, destination: File) = withContext(
         }
     }
 }
+@
+val FolderIcon: ImageVector get() = ImageVector.Builder(name = "Folder", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply { path(fill = SolidColor(Color.White)) { moveTo(2f, 6f); lineTo(2f, 18f); lineTo(22f, 18f); lineTo(22f, 8f); lineTo(12f, 8f); lineTo(10f, 6f); close() } }.build()
+val FileIcon: ImageVector get() = ImageVector.Builder(name = "File", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply { path(fill = SolidColor(Color.White)) { moveTo(6f, 2f); lineTo(6f, 22f); lineTo(18f, 22f); lineTo(18f, 7f); lineTo(13f, 2f); close() } }.build()
+
+@Composable
+fun CxDashboard(onStorageClick: () -> Unit, onCategoryClick: (String) -> Unit) {
+    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+        Card(modifier = Modifier.fillMaxWidth().height(100.dp).clickable { onStorageClick() }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+            Row(modifier = Modifier.fillMaxSize().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(FolderIcon, null, modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
+                Spacer(modifier = Modifier.width(16.dp))
+                Column { Text("Główna pamięć", style = MaterialTheme.typography.titleMedium); Text("Przeglądaj wszystkie pliki", style = MaterialTheme.typography.bodySmall) }
+            }
+        }
+        Spacer(modifier = Modifier.height(24.dp))
+        Text("Kategorie", style = MaterialTheme.typography.titleSmall)
+        Spacer(modifier = Modifier.height(12.dp))
+        LazyVerticalGrid(columns = GridCells.Fixed(3), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(listOf("Download", "Music", "Movies")) { cat ->
+                Card(modifier = Modifier.fillMaxWidth().aspectRatio(1f).clickable { onCategoryClick(cat) }) {
+                    Column(modifier = Modifier.fillMaxSize().padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                        Icon(FileIcon, null, modifier = Modifier.size(36.dp), tint = MaterialTheme.colorScheme.secondary)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(cat, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        }
+    }
+}
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun CxFileRow(file: FileItem, onCopy: () -> Unit, onCut: () -> Unit, onDelete: () -> Unit, onClick: () -> Unit) {
+    var exp by remember { mutableStateOf(false) }
+    Box {
+        Row(modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { onClick() }, onLongClick = { exp = true }).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            val isVid = file.extension.lowercase() in listOf("mp4", "mkv")
+            val isAud = file.extension.lowercase() in listOf("mp3", "wav", "m4a")
+            val ic = if (file.isDirectory) FolderIcon else FileIcon
+            val col = when { file.isDirectory -> Color(0xFFFFCA28); isVid -> Color(0xFF42A5F5); isAud -> Color(0xFF66BB6A); else -> Color(0xFF90A4AE) }
+            Icon(ic, null, modifier = Modifier.size(36.dp), tint = col)
+            Spacer(modifier = Modifier.width(16.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(if (file.isDirectory) "${File(file.path).listFiles()?.size ?: 0} el." else "${file.size / 1024} KB", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                    Text(SimpleDateFormat("d MMM yyyy", Locale("pl")).format(Date(file.lastModified)), style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                }
+            }
+        }
+        DropdownMenu(expanded = exp, onDismissRequest = { exp = false }) {
+            DropdownMenuItem(text = { Text("Kopiuj") }, onClick = { exp = false; onCopy() })
+            DropdownMenuItem(text = { Text("Wytnij") }, onClick = { exp = false; onCut() })
+            DropdownMenuItem(text = { Text("Usuń", color = Color.Red) }, onClick = { exp = false; onDelete() })
+        }
+    }
+}
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FileExplorerScreen(repository: FileRepository) {
-    val rootPath = repository.getRootDirectory()
+    val rootPath: String = repository.getRootDirectory()
     var currentMode by remember { mutableStateOf("DASHBOARD") }
     var currentPath by remember { mutableStateOf(rootPath) }
-    var files by remember { mutableStateOf(emptyList<FileItem>()) } // Klasyczny, czysty stan
+    
+    // Jawnie podany typ danych dla listy plików (List<FileItem>)
+    var files: List<FileItem> by remember { mutableStateOf(emptyList<FileItem>()) }
+    
     var activeMediaFile by remember { mutableStateOf<FileItem?>(null) }
     var clipboardMode by remember { mutableStateOf<String?>(null) }
     var clipboardFile by remember { mutableStateOf<FileItem?>(null) }
     var refreshTrigger by remember { mutableStateOf(0) }
     val coroutineScope = rememberCoroutineScope()
 
-    // Tradycyjny, liniowy LaunchedEffect - bez zmiennych pośrednich i bez błędu rekurencji
+    // Liniowy LaunchedEffect bez jakichkolwiek niejednoznaczności typów
     LaunchedEffect(currentPath, currentMode, refreshTrigger) {
         if (currentMode == "BROWSER") {
             files = repository.listFiles(currentPath)
@@ -149,62 +209,6 @@ fun FileExplorerScreen(repository: FileRepository) {
         }
     }
 }
-val FolderIcon: ImageVector get() = ImageVector.Builder(name = "Folder", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply { path(fill = SolidColor(Color.White)) { moveTo(2f, 6f); lineTo(2f, 18f); lineTo(22f, 18f); lineTo(22f, 8f); lineTo(12f, 8f); lineTo(10f, 6f); close() } }.build()
-val FileIcon: ImageVector get() = ImageVector.Builder(name = "File", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply { path(fill = SolidColor(Color.White)) { moveTo(6f, 2f); lineTo(6f, 22f); lineTo(18f, 22f); lineTo(18f, 7f); lineTo(13f, 2f); close() } }.build()
-
-@Composable
-fun CxDashboard(onStorageClick: () -> Unit, onCategoryClick: (String) -> Unit) {
-    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-        Card(modifier = Modifier.fillMaxWidth().height(100.dp).clickable { onStorageClick() }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-            Row(modifier = Modifier.fillMaxSize().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(FolderIcon, null, modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
-                Spacer(modifier = Modifier.width(16.dp))
-                Column { Text("Główna pamięć", style = MaterialTheme.typography.titleMedium); Text("Przeglądaj wszystkie pliki", style = MaterialTheme.typography.bodySmall) }
-            }
-        }
-        Spacer(modifier = Modifier.height(24.dp))
-        Text("Kategorie", style = MaterialTheme.typography.titleSmall)
-        Spacer(modifier = Modifier.height(12.dp))
-        LazyVerticalGrid(columns = GridCells.Fixed(3), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(listOf("Download", "Music", "Movies")) { cat ->
-                Card(modifier = Modifier.fillMaxWidth().aspectRatio(1f).clickable { onCategoryClick(cat) }) {
-                    Column(modifier = Modifier.fillMaxSize().padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                        Icon(FileIcon, null, modifier = Modifier.size(36.dp), tint = MaterialTheme.colorScheme.secondary)
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(cat, style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            }
-        }
-    }
-}
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun CxFileRow(file: FileItem, onCopy: () -> Unit, onCut: () -> Unit, onDelete: () -> Unit, onClick: () -> Unit) {
-    var exp by remember { mutableStateOf(false) }
-    Box {
-        Row(modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { onClick() }, onLongClick = { exp = true }).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            val isVid = file.extension.lowercase() in listOf("mp4", "mkv")
-            val isAud = file.extension.lowercase() in listOf("mp3", "wav", "m4a")
-            val ic = if (file.isDirectory) FolderIcon else FileIcon
-            val col = when { file.isDirectory -> Color(0xFFFFCA28); isVid -> Color(0xFF42A5F5); isAud -> Color(0xFF66BB6A); else -> Color(0xFF90A4AE) }
-            Icon(ic, null, modifier = Modifier.size(36.dp), tint = col)
-            Spacer(modifier = Modifier.width(16.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(if (file.isDirectory) "${File(file.path).listFiles()?.size ?: 0} el." else "${file.size / 1024} KB", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
-                    Text(SimpleDateFormat("d MMM yyyy", Locale("pl")).format(Date(file.lastModified)), style = MaterialTheme.typography.bodySmall, color = Color.Gray)
-                }
-            }
-        }
-        DropdownMenu(expanded = exp, onDismissRequest = { exp = false }) {
-            DropdownMenuItem(text = { Text("Kopiuj") }, onClick = { exp = false; onCopy() })
-            DropdownMenuItem(text = { Text("Wytnij") }, onClick = { exp = false; onCut() })
-            DropdownMenuItem(text = { Text("Usuń", color = Color.Red) }, onClick = { exp = false; onDelete() })
-        }
-    }
-}
 
 @Composable
 fun MediaPlayerView(file: FileItem) {
@@ -214,3 +218,5 @@ fun MediaPlayerView(file: FileItem) {
         if (!isVid) Text("🎵 Odtwarzanie audio: ${file.name}", color = Color.White)
     }
 }
+
+// Wersja finalna
