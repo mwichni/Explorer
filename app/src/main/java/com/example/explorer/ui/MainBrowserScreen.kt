@@ -28,6 +28,7 @@ import com.example.explorer.repository.FileRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import androidx.compose.foundation.ExperimentalFoundationApi
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -144,61 +145,157 @@ fun MainBrowserScreen(
         }
     }
 }
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FileListView(
     fileItems: List<FileItem>,
     onItemClick: (FileItem) -> Unit
 ) {
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
-        items(fileItems) { item ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onItemClick(item) }
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val ext = item.name.substringAfterLast('.', "").lowercase()
-                val icon = when {
-                    item.isDirectory -> Icons.Default.Home
-                    isMediaFile(item.name) -> Icons.Default.PlayArrow
-                    ext in listOf("zip", "rar", "7z", "tar", "gz") -> Icons.Default.Build
-                    ext in listOf("jpg", "jpeg", "png", "webp", "gif") -> Icons.Default.ThumbUp
-                    ext in listOf("pdf", "doc", "docx", "txt", "xlsx", "epub") -> Icons.Default.Menu
-                    else -> Icons.Default.Info
-                }
+    // Stany do obsługi menu kontekstowego (długie kliknięcie)
+    var selectedItemForMenu by remember { mutableStateOf<FileItem?>(null) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
+    var showRenameDialog by remember { mutableStateOf(false) }
+    var newNameText by remember { mutableStateOf("") }
 
-                val iconColor = if (item.isDirectory) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.secondary
-                }
-
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = iconColor,
-                    modifier = Modifier.size(32.dp)
-                )
-                
-                Spacer(modifier = Modifier.width(16.dp))
-                
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = item.name,
-                        style = MaterialTheme.typography.bodyLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (!item.isDirectory && item.size > 0L) {
-                        Text(
-                            text = formatFileSize(item.size),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(modifier = Modifier.fillMaxSize()) {
+            items(fileItems) { item ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        // Używamy combinedClickable, aby obsługiwać zwykłe i długie kliknięcie
+                        .androidx.compose.foundation.combinedClickable(
+                            onClick = { onItemClick(item) },
+                            onLongClick = {
+                                selectedItemForMenu = item
+                                newNameText = item.name
+                            }
                         )
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val ext = item.name.substringAfterLast('.', "").lowercase()
+                    
+                    // KROK 1.1: Inteligentne ikony dla folderów systemowych i typów plików
+                    val icon = when {
+                        item.isDirectory -> when (item.name.lowercase()) {
+                            "download" -> Icons.Default.ArrowDropDown // Pobrane
+                            "dcim", "pictures" -> Icons.Default.Share // Aparat / Zdjęcia (Share jako zamiennik)
+                            "music", "audiobooks" -> Icons.Default.List // Muzyka
+                            "movies", "documents" -> Icons.Default.Menu // Filmy / Dokumenty
+                            else -> Icons.Default.Home // Standardowy folder
+                        }
+                        isMediaFile(item.name) -> Icons.Default.PlayArrow
+                        ext in listOf("zip", "rar", "7z", "tar", "gz") -> Icons.Default.Build
+                        ext in listOf("jpg", "jpeg", "png", "webp", "gif") -> Icons.Default.ThumbUp
+                        ext in listOf("pdf", "doc", "docx", "txt", "xlsx", "epub") -> Icons.Default.Menu
+                        else -> Icons.Default.Info
+                    }
+
+                    val iconColor = if (item.isDirectory) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.secondary
+                    }
+
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = iconColor,
+                        modifier = Modifier.size(32.dp)
+                    )
+                    
+                    Spacer(modifier = Modifier.width(16.dp))
+                    
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = item.name,
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (!item.isDirectory && item.size > 0L) {
+                            Text(
+                                text = formatFileSize(item.size),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
+        }
+
+        // KROK 1.2: Dolny arkusz wyboru (ModalBottomSheet lub AlertDialog) po długim kliknięciu
+        selectedItemForMenu?.let { item ->
+            AlertDialog(
+                onDismissRequest = { selectedItemForMenu = null },
+                title = { Text(text = item.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                text = { Text("Wybierz akcję, którą chcesz wykonać na tym elemencie.") },
+                confirmButton = {
+                    TextButton(onClick = { selectedItemForMenu = null }) { Text("Anuluj") }
+                },
+                dismissButton = {
+                    Row {
+                        TextButton(onClick = { 
+                            showRenameDialog = true 
+                        }) { Text("Zmień nazwę") }
+                        
+                        TextButton(onClick = { 
+                            showDeleteDialog = true 
+                        }) { 
+                            Text("Usuń", color = MaterialTheme.colorScheme.error) 
+                        }
+                    }
+                }
+            )
+        }
+
+        // Okno potwierdzenia usunięcia
+        if (showDeleteDialog && selectedItemForMenu != null) {
+            AlertDialog(
+                onDismissRequest = { showDeleteDialog = false; selectedItemForMenu = null },
+                title = { Text("Potwierdź usunięcie") },
+                text = { Text("Czy na pewno chcesz trwale usunąć ${selectedItemForMenu!!.name}?") },
+                confirmButton = {
+                    Button(
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                        onClick = {
+                            // Tutaj w następnym kroku podepniemy funkcję usuwania z repository
+                            showDeleteDialog = false
+                            selectedItemForMenu = null
+                        }
+                    ) { Text("Usuń") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showDeleteDialog = false; selectedItemForMenu = null }) { Text("Anuluj") }
+                }
+            )
+        }
+
+        // Okno zmiany nazwy
+        if (showRenameDialog && selectedItemForMenu != null) {
+            AlertDialog(
+                onDismissRequest = { showRenameDialog = false; selectedItemForMenu = null },
+                title = { Text("Zmień nazwę") },
+                text = {
+                    TextField(
+                        value = newNameText,
+                        onValueChange = { newNameText = it },
+                        singleLine = true
+                    )
+                },
+                confirmButton = {
+                    Button(onClick = {
+                        // Tutaj w następnym kroku podepniemy zmianę nazwy z repository
+                        showRenameDialog = false
+                        selectedItemForMenu = null
+                    }) { Text("Zapisz") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showRenameDialog = false; selectedItemForMenu = null }) { Text("Anuluj") }
+                }
+            )
         }
     }
 }
@@ -216,7 +313,7 @@ fun formatFileSize(size: Long): String {
 
 @Composable
 fun VideoPlayerScreen(fileUri: Uri, onDismiss: () -> Unit) {
-    val context = LocalContext.current
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     val mediaItem = remember(fileUri) {
         if (fileUri.scheme == "file") {
@@ -237,7 +334,7 @@ fun VideoPlayerScreen(fileUri: Uri, onDismiss: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .then(Modifier.background(Color.Black))
     ) {
         AndroidView(
             factory = { ctx ->
@@ -254,7 +351,7 @@ fun VideoPlayerScreen(fileUri: Uri, onDismiss: () -> Unit) {
             modifier = Modifier
                 .padding(16.dp)
                 .align(Alignment.TopStart)
-                .background(Color.Black.copy(alpha = 0.4f), shape = CircleShape)
+                .then(Modifier.background(Color.Black.copy(alpha = 0.4f), shape = CircleShape))
         ) {
             Icon(imageVector = Icons.Default.ArrowBack, contentDescription = "Zamknij", tint = Color.White)
         }
