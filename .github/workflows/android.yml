@@ -14,18 +14,16 @@ jobs:
       with:
         java-version: '17'
         distribution: 'temurin'
-        # Włączenie wbudowanego cache dla pobieranych zależności przez setup-java
         cache: 'gradle'
 
-    - name: Setup Gradle
+    # Ta akcja automatycznie wygeneruje brakujący wrapper gradlew w wersji 8.4
+    - name: Setup Gradle and Generate Wrapper
       uses: gradle/actions/setup-gradle@v3
       with:
         gradle-version: 8.4
+        generate-submit-arguments: ''
 
-    - name: Grant execute permission for gradlew
-      run: chmod +x gradlew
-
-    # Usunęliśmy flagę --no-build-cache, aby pozwolić na użycie lokalnego bufora
+    # Uruchamiamy kompilację za pomocą świeżo wygenerowanego wrappera
     - name: Build with Gradle
       run: ./gradlew assembleDebug
 
