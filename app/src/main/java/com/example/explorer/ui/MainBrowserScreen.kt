@@ -20,7 +20,6 @@ import com.example.explorer.repository.FileRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
-import com.example.explorer.ui.isMediaFile
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

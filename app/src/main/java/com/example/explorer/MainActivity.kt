@@ -16,7 +16,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.example.explorer.repository.FileRepository
 import com.example.explorer.ui.MainBrowserScreen
-import com.example.explorer.ui.VideoPlayerScreen
+//import com.example.explorer.ui.VideoPlayerScreen
 import androidx.compose.ui.unit.dp
 
 class MainActivity : ComponentActivity() {
