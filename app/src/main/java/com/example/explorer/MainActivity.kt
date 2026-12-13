@@ -171,7 +171,7 @@ fun NetworkScreen(httpServer: LocalHttpServer) {
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = 32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center // <-- POPRAWKA
         )
 
         Card(
