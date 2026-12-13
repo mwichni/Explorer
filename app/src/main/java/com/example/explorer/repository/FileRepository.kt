@@ -1,6 +1,7 @@
 package com.example.explorer.repository
 
 import android.os.Environment
+import android.os.StatFs
 import com.example.explorer.data.FileItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -13,6 +14,17 @@ class FileRepository {
         return Environment.getExternalStorageDirectory().absolutePath
     }
 
+    // Pobiera informacje o pamięci (całkowita i wolna przestrzeń w bajtach) - funkcja przydatna do kokpitu jak w Cx Explorer
+    fun getStorageInfo(): Pair<Long, Long> {
+        val path = Environment.getExternalStorageDirectory()
+        val stat = StatFs(path.path)
+        val blockSize = stat.blockSizeLong
+        val totalBlocks = stat.blockCountLong
+        val availableBlocks = stat.availableBlocksLong
+        
+        return Pair(totalBlocks * blockSize, availableBlocks * blockSize)
+    }
+
     suspend fun getFiles(currentPath: String): List<FileItem> = withContext(Dispatchers.IO) {
         val fileList = mutableListOf<FileItem>()
         val currentDir = File(currentPath)
@@ -21,10 +33,14 @@ class FileRepository {
             val files = currentDir.listFiles()
             if (files != null) {
                 for (file in files) {
+                    // Ukryte pliki systemowe (zaczynające się od kropki) pomijamy, jak w standardowym widoku Cx Explorer
+                    if (file.name.startsWith(".")) continue
+
                     fileList.add(
                         FileItem(
                             name = file.name,
-                            // Mapujemy tradycyjną ścieżkę na Uri wymagane przez Compose i odtwarzacz
+                            // Pozostawiamy tymczasowo mapowanie, ale w UI/VideoPlayer będziemy przekazywać ścieżkę tekstową 
+                            // lub URL z LocalHttpServer, aby uniknąć FileUriExposedException
                             uri = android.net.Uri.fromFile(file), 
                             isDirectory = file.isDirectory,
                             size = if (!file.isDirectory) file.length() else 0L
@@ -36,7 +52,7 @@ class FileRepository {
             e.printStackTrace()
         }
 
-        // Sortowanie: foldery na górze, potem pliki alfabetycznie
+        // Sortowanie: foldery na górze (priorytet), potem pliki alfabetycznie (bez względu na wielkość liter)
         return@withContext fileList.sortedWith(
             compareBy<FileItem> { !it.isDirectory }.thenBy { it.name.lowercase() }
         )

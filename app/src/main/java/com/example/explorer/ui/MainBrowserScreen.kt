@@ -3,26 +3,18 @@ package com.example.explorer.ui
 import android.net.Uri
 import android.webkit.MimeTypeMap
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.media3.common.MediaItem
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.PlayerView
 import com.example.explorer.data.FileItem
 import com.example.explorer.repository.FileRepository
 import kotlinx.coroutines.Dispatchers
@@ -43,6 +35,7 @@ fun MainBrowserScreen(
     var isLoading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
+    // Ładowanie plików przy każdej zmianie ścieżki
     LaunchedEffect(currentPath) {
         isLoading = true
         errorMessage = null
@@ -58,15 +51,28 @@ fun MainBrowserScreen(
         }
     }
 
+    // Obsługa systemowego przycisku Wstecz
     BackHandler(enabled = pathStack.isNotEmpty()) {
         pathStack.removeLast()
     }
+
+    // Dynamiczny i czytelny pasek ścieżki (breadcrumbs) jak w Cx Explorer
+    val breadcrumbTitle = remember(currentPath, rootPath) {
+        if (currentPath == rootPath) {
+            "Pamięć wewnętrzna"
+        } else {
+            val relativePath = currentPath.removePrefix(rootPath).trim('/')
+            "Pamięć > " + relativePath.replace("/", " > ")
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
                     Text(
-                        text = File(currentPath).name.ifEmpty { "Pamięć wewnętrzna" },
+                        text = breadcrumbTitle,
+                        style = MaterialTheme.typography.titleMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -119,10 +125,10 @@ fun MainBrowserScreen(
                     fileItems = fileItems,
                     onItemClick = { item ->
                         if (item.isDirectory) {
-                            val nextPath = item.uri.path
-                            if (nextPath != null) {
-                                pathStack.add(nextPath)
-                            }
+                            // POPRAWKA: Stabilne łączenie ciągów tekstowych zamiast błędu parsera URI
+                            val separator = if (currentPath.endsWith("/")) "" else "/"
+                            val nextPath = "$currentPath$separator${item.name}"
+                            pathStack.add(nextPath)
                         } else {
                             if (isMediaFile(item.name)) {
                                 onVideoClick(item.uri)
@@ -148,9 +154,14 @@ fun FileListView(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                // Rozbudowane przypisywanie ikon na podstawie rozszerzeń plików
+                val ext = item.name.substringAfterLast('.', "").lowercase()
                 val icon = when {
                     item.isDirectory -> Icons.Default.Home
                     isMediaFile(item.name) -> Icons.Default.PlayArrow
+                    ext in listOf("zip", "rar", "7z", "tar", "gz") -> Icons.Default.Build
+                    ext in listOf("jpg", "jpeg", "png", "webp", "gif") -> Icons.Default.ThumbUp
+                    ext in listOf("pdf", "doc", "docx", "txt", "xlsx", "epub") -> Icons.Default.Menu
                     else -> Icons.Default.Info
                 }
 
@@ -194,64 +205,4 @@ fun formatFileSize(size: Long): String {
     val units = arrayOf("B", "KB", "MB", "GB", "TB")
     val digitGroups = (Math.log10(size.toDouble()) / Math.log10(1024.0)).toInt()
     return String.format("%.2f %s", size / Math.pow(1024.0, digitGroups.toDouble()), units[digitGroups])
-}
-@Composable
-fun VideoPlayerScreen(fileUri: Uri, onDismiss: () -> Unit) {
-    val context = LocalContext.current
-
-    val exoPlayer = remember {
-        ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(fileUri))
-            prepare()
-            playWhenReady = true
-        }
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black)
-    ) {
-        AndroidView(
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    player = exoPlayer
-                    useController = true
-                }
-            },
-            modifier = Modifier.fillMaxSize()
-        )
-
-        IconButton(
-            onClick = { onDismiss() },
-            modifier = Modifier
-                .padding(16.dp)
-                .align(Alignment.TopStart)
-                .background(Color.Black.copy(alpha = 0.4f), shape = CircleShape)
-        ) {
-            Icon(imageVector = Icons.Default.ArrowBack, contentDescription = "Zamknij", tint = Color.White)
-        }
-    }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            exoPlayer.release()
-        }
-    }
-}
-
-fun isVideoFile(fileName: String): Boolean {
-    val ext = MimeTypeMap.getFileExtensionFromUrl(fileName) ?: fileName.substringAfterLast('.', "")
-    val videoExtensions = setOf("mp4", "mkv", "mov", "webm", "3gp")
-    return videoExtensions.contains(ext.lowercase())
-}
-
-fun isAudioFile(fileName: String): Boolean {
-    val ext = MimeTypeMap.getFileExtensionFromUrl(fileName) ?: fileName.substringAfterLast('.', "")
-    val audioExtensions = setOf("mp3", "wav", "m4a", "aac", "ogg")
-    return audioExtensions.contains(ext.lowercase())
-}
-
-fun isMediaFile(fileName: String): Boolean {
-    return isVideoFile(fileName) || isAudioFile(fileName)
 }
