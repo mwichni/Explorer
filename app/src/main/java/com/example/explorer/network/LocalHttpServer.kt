@@ -87,3 +87,15 @@ class LocalHttpServer {
         }
     }
 }
+
+fun getWifiIpAddress(context: android.content.Context): String {
+    val wm = context.applicationContext.getSystemService(android.content.Context.WIFI_SERVICE) as android.net.wifi.WifiManager
+    val ipAddress = wm.connectionInfo.ipAddress
+    return String.format(
+        "%d.%d.%d.%d",
+        ipAddress and 0xff,
+        ipAddress shr 8 and 0xff,
+        ipAddress shr 16 and 0xff,
+        ipAddress shr 24 and 0xff
+    )
+}

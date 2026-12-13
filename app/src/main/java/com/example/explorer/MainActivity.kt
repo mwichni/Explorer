@@ -8,6 +8,9 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -20,9 +23,13 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.example.explorer.repository.FileRepository
 import com.example.explorer.ui.MainBrowserScreen
 import com.example.explorer.ui.VideoPlayerScreen
+import com.example.explorer.network.LocalHttpServer
+import com.example.explorer.network.getWifiIpAddress
 
 class MainActivity : ComponentActivity() {
     private val repository = FileRepository()
+    // Inicjalizacja serwera HTTP w cyklu życia aktywności
+    private val httpServer = LocalHttpServer()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -32,15 +39,20 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    AppNavigation(repository)
+                    AppNavigation(repository, httpServer)
                 }
             }
         }
     }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        httpServer.stop() // Bezpieczne zatrzymanie serwera przy zamykaniu apki
+    }
 }
 
 @Composable
-fun AppNavigation(repository: FileRepository) {
+fun AppNavigation(repository: FileRepository, httpServer: LocalHttpServer) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     
@@ -48,6 +60,9 @@ fun AppNavigation(repository: FileRepository) {
         mutableStateOf(Environment.isExternalStorageManager()) 
     }
     var activeVideoUri by remember { mutableStateOf<Uri?>(null) }
+    
+    // Stan wybranej zakładki w menu dolnym (0 = Lokalne, 1 = Sieć)
+    var selectedTab by remember { mutableStateOf(0) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -67,12 +82,39 @@ fun AppNavigation(repository: FileRepository) {
             onDismiss = { activeVideoUri = null }
         )
     } else if (hasFullAccess) {
-        MainBrowserScreen(
-            rootPath = repository.getRootPath(),
-            repository = repository,
-            onVideoClick = { videoUri -> activeVideoUri = videoUri }
-        )
+        // Główny kontener aplikacji z dolnym menu
+        Scaffold(
+            bottomBar = {
+                NavigationBar {
+                    NavigationBarItem(
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        icon = { Icon(Icons.Default.Home, contentDescription = "Lokalne") },
+                        label = { Text("Lokalne") }
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 1,
+                        onClick = { selectedTab = 1 },
+                        icon = { Icon(Icons.Default.Share, contentDescription = "Sieć") },
+                        label = { Text("Sieć") }
+                    )
+                }
+            }
+        ) { paddingValues ->
+            Box(modifier = Modifier.padding(paddingValues)) {
+                if (selectedTab == 0) {
+                    MainBrowserScreen(
+                        rootPath = repository.getRootPath(),
+                        repository = repository,
+                        onVideoClick = { videoUri -> activeVideoUri = videoUri }
+                    )
+                } else {
+                    NetworkScreen(httpServer = httpServer)
+                }
+            }
+        }
     } else {
+        // Ekran prośby o uprawnienia (Pozostaje bez zmian)
         Box(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
@@ -101,6 +143,69 @@ fun AppNavigation(repository: FileRepository) {
                 }) {
                     Text("Przejdź do Ustawień")
                 }
+            }
+        }
+    }
+}
+
+@Composable
+fun NetworkScreen(httpServer: LocalHttpServer) {
+    val context = LocalContext.current
+    var isServerRunning by remember { mutableStateOf(false) }
+    val ipAddress = remember(isServerRunning) { getWifiIpAddress(context) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(
+            text = "Dostęp z sieci lokalnej",
+            style = MaterialTheme.typography.headlineMedium,
+            modifier = Modifier.padding(bottom = 8.dp)
+        )
+        Text(
+            text = "Możesz przeglądać pliki tego telefonu z poziomu przeglądarki na komputerze.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        )
+
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 32.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text(
+                        text = if (isServerRunning) "Serwer aktywny" else "Serwer wyłączony",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    if (isServerRunning) {
+                        Text(
+                            text = "http://$ipAddress:8080",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+                Switch(
+                    checked = isServerRunning,
+                    onCheckedChange = { checked ->
+                        isServerRunning = checked
+                        if (checked) httpServer.start() else httpServer.stop()
+                    }
+                )
             }
         }
     }
