@@ -13,11 +13,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.example.explorer.repository.FileRepository
 import com.example.explorer.ui.MainBrowserScreen
-//import com.example.explorer.ui.VideoPlayerScreen
-import androidx.compose.ui.unit.dp
+import com.example.explorer.ui.VideoPlayerScreen
 
 class MainActivity : ComponentActivity() {
     private val repository = FileRepository()
@@ -40,15 +42,22 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun AppNavigation(repository: FileRepository) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     
     var hasFullAccess by remember { 
         mutableStateOf(Environment.isExternalStorageManager()) 
     }
     var activeVideoUri by remember { mutableStateOf<Uri?>(null) }
 
-    LaunchedEffect(hasFullAccess) {
-        if (!hasFullAccess) {
-            hasFullAccess = Environment.isExternalStorageManager()
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasFullAccess = Environment.isExternalStorageManager()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
 
@@ -77,7 +86,7 @@ fun AppNavigation(repository: FileRepository) {
                 Text(
                     text = "Aby zarządzać całą pamięcią urządzenia, zezwól na dostęp w ustawieniach systemu.",
                     style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(horizontal = 32.dp, bottom = 24.dp)
+                    modifier = Modifier.padding(horizontal = 32.dp).padding(bottom = 24.dp)
                 )
                 Button(onClick = {
                     try {
