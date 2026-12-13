@@ -16,16 +16,16 @@ jobs:
         distribution: 'temurin'
         cache: 'gradle'
 
-    # Ta akcja automatycznie wygeneruje brakujący wrapper gradlew w wersji 8.4
-    - name: Setup Gradle and Generate Wrapper
+    - name: Setup Gradle
       uses: gradle/actions/setup-gradle@v3
       with:
         gradle-version: 8.4
-        generate-submit-arguments: ''
+        # Ta opcja blokuje szukanie pliku gradlew w repozytorium
+        validate-wrappers: false
 
-    # Uruchamiamy kompilację za pomocą świeżo wygenerowanego wrappera
+    # Budujemy za pomocą globalnego narzędzia gradle zainstalowanego w systemie Ubuntu
     - name: Build with Gradle
-      run: ./gradlew assembleDebug
+      run: gradle assembleDebug
 
     - name: Upload APK
       uses: actions/upload-artifact@v4
