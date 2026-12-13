@@ -3,8 +3,10 @@ package com.example.explorer.ui
 import android.net.Uri
 import android.webkit.MimeTypeMap
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -26,10 +28,9 @@ import androidx.media3.ui.PlayerView
 import com.example.explorer.data.FileItem
 import com.example.explorer.repository.FileRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -44,8 +45,12 @@ fun MainBrowserScreen(
     var fileItems by remember { mutableStateOf<List<FileItem>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    
+    // Licznik do wymuszania ponownego wczytania listy po modyfikacji pliku
+    var refreshTrigger by remember { mutableStateOf(0) }
 
-    LaunchedEffect(currentPath) {
+    // Efekt uruchamia się przy zmianie katalogu LUB po zmianie licznika refreshTrigger
+    LaunchedEffect(currentPath, refreshTrigger) {
         isLoading = true
         errorMessage = null
         try {
@@ -130,6 +135,9 @@ fun MainBrowserScreen(
             } else {
                 FileListView(
                     fileItems = fileItems,
+                    currentPath = currentPath,
+                    repository = repository,
+                    onRefresh = { refreshTrigger++ },
                     onItemClick = { item ->
                         if (item.isDirectory) {
                             val separator = if (currentPath.endsWith("/")) "" else "/"
@@ -150,13 +158,16 @@ fun MainBrowserScreen(
 @Composable
 fun FileListView(
     fileItems: List<FileItem>,
+    currentPath: String,
+    repository: FileRepository,
+    onRefresh: () -> Unit,
     onItemClick: (FileItem) -> Unit
 ) {
-    // Stany do obsługi menu kontekstowego (długie kliknięcie)
     var selectedItemForMenu by remember { mutableStateOf<FileItem?>(null) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
     var newNameText by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(modifier = Modifier.fillMaxSize()) {
@@ -164,7 +175,6 @@ fun FileListView(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        // POPRAWKA: Czystsze wywołanie dzięki zaimportowaniu metody na górze pliku
                         .combinedClickable(
                             onClick = { onItemClick(item) },
                             onLongClick = {
@@ -176,15 +186,13 @@ fun FileListView(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val ext = item.name.substringAfterLast('.', "").lowercase()
-                    
-                    // KROK 1.1: Inteligentne ikony dla folderów systemowych i typów plików
                     val icon = when {
                         item.isDirectory -> when (item.name.lowercase()) {
-                            "download" -> Icons.Default.ArrowDropDown // Pobrane
-                            "dcim", "pictures" -> Icons.Default.Share // Aparat / Zdjęcia (Share jako zamiennik)
-                            "music", "audiobooks" -> Icons.Default.List // Muzyka
-                            "movies", "documents" -> Icons.Default.Menu // Filmy / Dokumenty
-                            else -> Icons.Default.Home // Standardowy folder
+                            "download" -> Icons.Default.ArrowDropDown
+                            "dcim", "pictures" -> Icons.Default.Share
+                            "music", "audiobooks" -> Icons.Default.List
+                            "movies", "documents" -> Icons.Default.Menu
+                            else -> Icons.Default.Home
                         }
                         isMediaFile(item.name) -> Icons.Default.PlayArrow
                         ext in listOf("zip", "rar", "7z", "tar", "gz") -> Icons.Default.Build
@@ -227,7 +235,7 @@ fun FileListView(
             }
         }
 
-        // KROK 1.2: Dolny arkusz wyboru (ModalBottomSheet lub AlertDialog) po długim kliknięciu
+        // Menu wyboru akcji po długim kliknięciu
         selectedItemForMenu?.let { item ->
             AlertDialog(
                 onDismissRequest = { selectedItemForMenu = null },
@@ -238,13 +246,8 @@ fun FileListView(
                 },
                 dismissButton = {
                     Row {
-                        TextButton(onClick = { 
-                            showRenameDialog = true 
-                        }) { Text("Zmień nazwę") }
-                        
-                        TextButton(onClick = { 
-                            showDeleteDialog = true 
-                        }) { 
+                        TextButton(onClick = { showRenameDialog = true }) { Text("Zmień nazwę") }
+                        TextButton(onClick = { showDeleteDialog = true }) { 
                             Text("Usuń", color = MaterialTheme.colorScheme.error) 
                         }
                     }
@@ -252,7 +255,7 @@ fun FileListView(
             )
         }
 
-        // Okno potwierdzenia usunięcia
+        // Okno usuwania
         if (showDeleteDialog && selectedItemForMenu != null) {
             AlertDialog(
                 onDismissRequest = { showDeleteDialog = false; selectedItemForMenu = null },
@@ -262,9 +265,13 @@ fun FileListView(
                     Button(
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                         onClick = {
-                            // Tutaj w następnym kroku podepniemy funkcję usuwania z repository
-                            showDeleteDialog = false
-                            selectedItemForMenu = null
+                            scope.launch {
+                                val fullPath = "$currentPath/${selectedItemForMenu!!.name}"
+                                repository.deleteFile(fullPath)
+                                onRefresh()
+                                showDeleteDialog = false
+                                selectedItemForMenu = null
+                            }
                         }
                     ) { Text("Usuń") }
                 },
@@ -288,9 +295,13 @@ fun FileListView(
                 },
                 confirmButton = {
                     Button(onClick = {
-                        // Tutaj w następnym kroku podepniemy zmianę nazwy z repository
-                        showRenameDialog = false
-                        selectedItemForMenu = null
+                        scope.launch {
+                            val fullPath = "$currentPath/${selectedItemForMenu!!.name}"
+                            repository.renameFile(fullPath, newNameText)
+                            onRefresh()
+                            showRenameDialog = false
+                            selectedItemForMenu = null
+                        }
                     }) { Text("Zapisz") }
                 },
                 dismissButton = {
@@ -308,13 +319,9 @@ fun formatFileSize(size: Long): String {
     return String.format("%.2f %s", size / Math.pow(1024.0, digitGroups.toDouble()), units[digitGroups])
 }
 
-// ==========================================
-// KOD ODTWARZACZA WIDEO ORAZ HELPERY PLIKÓW
-// ==========================================
-
 @Composable
 fun VideoPlayerScreen(fileUri: Uri, onDismiss: () -> Unit) {
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
 
     val mediaItem = remember(fileUri) {
         if (fileUri.scheme == "file") {
@@ -335,7 +342,7 @@ fun VideoPlayerScreen(fileUri: Uri, onDismiss: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .then(Modifier.background(Color.Black))
+            .background(Color.Black)
     ) {
         AndroidView(
             factory = { ctx ->
@@ -352,7 +359,7 @@ fun VideoPlayerScreen(fileUri: Uri, onDismiss: () -> Unit) {
             modifier = Modifier
                 .padding(16.dp)
                 .align(Alignment.TopStart)
-                .then(Modifier.background(Color.Black.copy(alpha = 0.4f), shape = CircleShape))
+                .background(Color.Black.copy(alpha = 0.4f), shape = CircleShape)
         ) {
             Icon(imageVector = Icons.Default.ArrowBack, contentDescription = "Zamknij", tint = Color.White)
         }

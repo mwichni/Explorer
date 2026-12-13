@@ -57,4 +57,36 @@ class FileRepository {
             compareBy<FileItem> { !it.isDirectory }.thenBy { it.name.lowercase() }
         )
     }
+        // Fizyczne usuwanie pliku lub całego folderu wraz z zawartością
+    suspend fun deleteFile(path: String): Boolean = withContext(Dispatchers.IO) {
+        return@withContext try {
+            val file = File(path)
+            if (file.exists()) {
+                file.deleteRecursively() // Bezpieczne usuwanie plików i podfolderów
+            } else {
+                false
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
+    // Zmiana nazwy pliku lub folderu
+    suspend fun renameFile(currentPath: String, newName: String): Boolean = withContext(Dispatchers.IO) {
+        return@withContext try {
+            val currentFile = File(currentPath)
+            if (currentFile.exists()) {
+                val parentDir = currentFile.parentFile
+                val newFile = File(parentDir, newName)
+                currentFile.renameTo(newFile)
+            } else {
+                false
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
 }
