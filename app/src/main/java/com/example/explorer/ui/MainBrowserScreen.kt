@@ -210,10 +210,10 @@ fun formatFileSize(size: Long): String {
 // ==========================================
 // KOD ODTWARZACZA WIDEO (DOKLEJONY NA KONIEC)
 // ==========================================
-
 @Composable
 fun VideoPlayerScreen(fileUri: Uri, onDismiss: () -> Unit) {
-    val context = LocalContext.current
+    // POPRAWKA: Pełna ścieżka do LocalContext
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     val mediaItem = remember(fileUri) {
         if (fileUri.scheme == "file") {
@@ -234,7 +234,8 @@ fun VideoPlayerScreen(fileUri: Uri, onDismiss: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(androidx.compose.ui.graphics.Color.Black)
+            // POPRAWKA: Pełna ścieżka do modyfikatora .background oraz Color.Black
+            .then(Modifier.background(androidx.compose.ui.graphics.Color.Black))
     ) {
         androidx.compose.ui.viewinterop.AndroidView(
             factory = { ctx ->
@@ -251,7 +252,11 @@ fun VideoPlayerScreen(fileUri: Uri, onDismiss: () -> Unit) {
             modifier = Modifier
                 .padding(16.dp)
                 .align(androidx.compose.ui.Alignment.TopStart)
-                .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.4f), shape = androidx.compose.foundation.shape.CircleShape)
+                // POPRAWKA: Pełna ścieżka do modyfikatora .background i kształtu
+                .then(Modifier.background(
+                    androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.4f), 
+                    shape = androidx.compose.foundation.shape.CircleShape
+                ))
         ) {
             Icon(imageVector = Icons.Default.ArrowBack, contentDescription = "Zamknij", tint = androidx.compose.ui.graphics.Color.White)
         }
@@ -262,20 +267,4 @@ fun VideoPlayerScreen(fileUri: Uri, onDismiss: () -> Unit) {
             exoPlayer.release()
         }
     }
-}
-
-fun isVideoFile(fileName: String): Boolean {
-    val ext = MimeTypeMap.getFileExtensionFromUrl(fileName) ?: fileName.substringAfterLast('.', "")
-    val videoExtensions = setOf("mp4", "mkv", "mov", "webm", "3gp")
-    return videoExtensions.contains(ext.lowercase())
-}
-
-fun isAudioFile(fileName: String): Boolean {
-    val ext = MimeTypeMap.getFileExtensionFromUrl(fileName) ?: fileName.substringAfterLast('.', "")
-    val audioExtensions = setOf("mp3", "wav", "m4a", "aac", "ogg")
-    return audioExtensions.contains(ext.lowercase())
-}
-
-fun isMediaFile(fileName: String): Boolean {
-    return isVideoFile(fileName) || isAudioFile(fileName)
 }
