@@ -29,6 +29,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -163,8 +165,8 @@ fun FileListView(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        // Używamy combinedClickable, aby obsługiwać zwykłe i długie kliknięcie
-                        .androidx.compose.foundation.combinedClickable(
+                        // POPRAWKA: Czystsze wywołanie dzięki zaimportowaniu metody na górze pliku
+                        .combinedClickable(
                             onClick = { onItemClick(item) },
                             onLongClick = {
                                 selectedItemForMenu = item
