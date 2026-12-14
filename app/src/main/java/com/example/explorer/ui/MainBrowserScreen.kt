@@ -32,7 +32,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-// Struktury danych dla obsługi Schowka (Kopiuj / Wytnij)
 data class ClipboardData(
     val sourcePath: String,
     val mode: ClipboardMode
@@ -54,8 +53,6 @@ fun MainBrowserScreen(
     
     var refreshTrigger by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
-
-    // Stan globalnego schowka w aplikacji
     var clipboard by remember { mutableStateOf<ClipboardData?>(null) }
 
     LaunchedEffect(currentPath, refreshTrigger) {
@@ -156,11 +153,25 @@ fun MainBrowserScreen(
                     onClick = {
                         scope.launch {
                             isLoading = true
-                            if (data.mode == ClipboardMode.COPY) {
-                                repository.copyFile(data.sourcePath, currentPath)
-                            } else {
-                                val res = repository.moveFile(data.sourcePath, currentPath)
-                                if (res) clipboard = null
+                            withContext(Dispatchers.IO) {
+                                try {
+                                    val sourceFile = File(data.sourcePath)
+                                    val targetFile = File(currentPath, sourceFile.name)
+                                    if (sourceFile.exists()) {
+                                        if (data.mode == ClipboardMode.COPY) {
+                                            sourceFile.copyRecursively(targetFile, overwrite = true)
+                                        } else {
+                                            val moved = sourceFile.renameTo(targetFile)
+                                            if (!moved) {
+                                                sourceFile.copyRecursively(targetFile, overwrite = true)
+                                                sourceFile.deleteRecursively()
+                                            }
+                                            clipboard = null
+                                        }
+                                    }
+                                } catch (e: Exception) {
+                                    e.printStackTrace()
+                                }
                             }
                             refreshTrigger++
                             isLoading = false
@@ -175,30 +186,12 @@ fun MainBrowserScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(
-                    top = paddingValues.calculateTopPadding(),
-                    bottom = paddingValues.calculateBottomPadding()
-                )
+                .padding(top = paddingValues.calculateTopPadding(), bottom = paddingValues.calculateBottomPadding())
         ) {
             if (isLoading) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             } else if (errorMessage != null) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(24.dp)
-                        .align(Alignment.Center),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Warning,
-                        contentDescription = "Błąd",
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(48.dp)
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
+                Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                     Text(text = errorMessage!!, color = MaterialTheme.colorScheme.error)
                 }
             } else if (fileItems.isEmpty()) {
@@ -211,18 +204,13 @@ fun MainBrowserScreen(
                     currentPath = currentPath,
                     repository = repository,
                     onRefresh = { refreshTrigger++ },
-                    onClipboardAction = { source, mode ->
-                        clipboard = ClipboardData(source, mode)
-                    },
+                    onClipboardAction = { source, mode -> clipboard = ClipboardData(source, mode) },
                     onItemClick = { item ->
                         if (item.isDirectory) {
                             val separator = if (currentPath.endsWith("/")) "" else "/"
-                            val nextPath = "$currentPath$separator${item.name}"
-                            pathStack.add(nextPath)
-                        } else {
-                            if (isMediaFile(item.name)) {
-                                onVideoClick(item.uri)
-                            }
+                            pathStack.add("$currentPath$separator${item.name}")
+                        } else if (isMediaFile(item.name)) {
+                            onVideoClick(item.uri)
                         }
                     }
                 )
@@ -254,58 +242,22 @@ fun FileListView(
                         .fillMaxWidth()
                         .combinedClickable(
                             onClick = { onItemClick(item) },
-                            onLongClick = {
-                                selectedItemForMenu = item
-                                newNameText = item.name
-                            }
+                            onLongClick = { selectedItemForMenu = item; newNameText = item.name }
                         )
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val ext = item.name.substringAfterLast('.', "").lowercase()
-                    val icon = when {
-                        item.isDirectory -> when (item.name.lowercase()) {
-                            "download" -> Icons.Default.ArrowDropDown
-                            "dcim", "pictures" -> Icons.Default.Share
-                            "music", "audiobooks" -> Icons.Default.List
-                            "movies", "documents" -> Icons.Default.Menu
-                            else -> Icons.Default.Home
-                        }
-                        isMediaFile(item.name) -> Icons.Default.PlayArrow
-                        ext in listOf("zip", "rar", "7z", "tar", "gz") -> Icons.Default.Build
-                        ext in listOf("jpg", "jpeg", "png", "webp", "gif") -> Icons.Default.ThumbUp
-                        ext in listOf("pdf", "doc", "docx", "txt", "xlsx", "epub") -> Icons.Default.Menu
-                        else -> Icons.Default.Info
-                    }
-
-                    val iconColor = if (item.isDirectory) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.secondary
-                    }
-
                     Icon(
-                        imageVector = icon,
+                        imageVector = if (item.isDirectory) Icons.Default.Home else Icons.Default.Info,
                         contentDescription = null,
-                        tint = iconColor,
+                        tint = if (item.isDirectory) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
                         modifier = Modifier.size(32.dp)
                     )
-                    
                     Spacer(modifier = Modifier.width(16.dp))
-                    
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = item.name,
-                            style = MaterialTheme.typography.bodyLarge,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Text(text = item.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (!item.isDirectory && item.size > 0L) {
-                            Text(
-                                text = formatFileSize(item.size),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Text(text = formatFileSize(item.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -316,28 +268,17 @@ fun FileListView(
             AlertDialog(
                 onDismissRequest = { selectedItemForMenu = null },
                 title = { Text(text = item.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                text = { Text("Zarządzaj plikiem lub folderem. Wybierz operację.") },
-                confirmButton = {
-                    TextButton(onClick = { selectedItemForMenu = null }) { Text("Anuluj") }
-                },
+                text = { Text("Zarządzaj plikiem lub folderem.") },
+                confirmButton = { TextButton(onClick = { selectedItemForMenu = null }) { Text("Anuluj") } },
                 dismissButton = {
                     Column {
                         Row {
-                            TextButton(onClick = { 
-                                onClipboardAction("$currentPath/${item.name}", ClipboardMode.COPY)
-                                selectedItemForMenu = null
-                            }) { Text("Kopiuj") }
-                            
-                            TextButton(onClick = { 
-                                onClipboardAction("$currentPath/${item.name}", ClipboardMode.CUT)
-                                selectedItemForMenu = null
-                            }) { Text("Wytnij") }
+                            TextButton(onClick = { onClipboardAction("$currentPath/${item.name}", ClipboardMode.COPY); selectedItemForMenu = null }) { Text("Kopiuj") }
+                            TextButton(onClick = { onClipboardAction("$currentPath/${item.name}", ClipboardMode.CUT); selectedItemForMenu = null }) { Text("Wytnij") }
                         }
                         Row {
                             TextButton(onClick = { showRenameDialog = true }) { Text("Zmień nazwę") }
-                            TextButton(onClick = { showDeleteDialog = true }) { 
-                                Text("Usuń", color = MaterialTheme.colorScheme.error) 
-                            }
+                            TextButton(onClick = { showDeleteDialog = true }) { Text("Usuń", color = MaterialTheme.colorScheme.error) }
                         }
                     }
                 }
@@ -348,24 +289,16 @@ fun FileListView(
             AlertDialog(
                 onDismissRequest = { showDeleteDialog = false; selectedItemForMenu = null },
                 title = { Text("Potwierdź usunięcie") },
-                text = { Text("Czy na pewno chcesz trwale usunąć ${selectedItemForMenu!!.name}?") },
+                text = { Text("Czy na pewno chcesz usunąć ${selectedItemForMenu!!.name}?") },
                 confirmButton = {
-                    Button(
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                        onClick = {
-                            scope.launch {
-                                val fullPath = "$currentPath/${selectedItemForMenu!!.name}"
-                                repository.deleteFile(fullPath)
-                                onRefresh()
-                                showDeleteDialog = false
-                                selectedItemForMenu = null
-                            }
+                    Button(colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error), onClick = {
+                        scope.launch {
+                            repository.deleteFile("$currentPath/${selectedItemForMenu!!.name}")
+                            onRefresh(); showDeleteDialog = false; selectedItemForMenu = null
                         }
-                    ) { Text("Usuń") }
+                    }) { Text("Usuń") }
                 },
-                dismissButton = {
-                    TextButton(onClick = { showDeleteDialog = false; selectedItemForMenu = null }) { Text("Anuluj") }
-                }
+                dismissButton = { TextButton(onClick = { showDeleteDialog = false; selectedItemForMenu = null }) { Text("Anuluj") } }
             )
         }
 
@@ -373,31 +306,21 @@ fun FileListView(
             AlertDialog(
                 onDismissRequest = { showRenameDialog = false; selectedItemForMenu = null },
                 title = { Text("Zmień nazwę") },
-                text = {
-                    TextField(
-                        value = newNameText,
-                        onValueChange = { newNameText = it },
-                        singleLine = true
-                    )
-                },
+                text = { TextField(value = newNameText, onValueChange = { newNameText = it }, singleLine = true) },
                 confirmButton = {
                     Button(onClick = {
                         scope.launch {
-                            val fullPath = "$currentPath/${selectedItemForMenu!!.name}"
-                            repository.renameFile(fullPath, newNameText)
-                            onRefresh()
-                            showRenameDialog = false
-                            selectedItemForMenu = null
+                            repository.renameFile("$currentPath/${selectedItemForMenu!!.name}", newNameText)
+                            onRefresh(); showRenameDialog = false; selectedItemForMenu = null
                         }
                     }) { Text("Zapisz") }
                 },
-                dismissButton = {
-                    TextButton(onClick = { showRenameDialog = false; selectedItemForMenu = null }) { Text("Anuluj") }
-                }
+                dismissButton = { TextButton(onClick = { showRenameDialog = false; selectedItemForMenu = null }) { Text("Anuluj") } }
             )
         }
     }
 }
+
 fun formatFileSize(size: Long): String {
     if (size <= 0) return "0 B"
     val units = arrayOf("B", "KB", "MB", "GB", "TB")
@@ -408,68 +331,18 @@ fun formatFileSize(size: Long): String {
 @Composable
 fun VideoPlayerScreen(fileUri: Uri, onDismiss: () -> Unit) {
     val context = LocalContext.current
+    val mediaItem = remember(fileUri) { MediaItem.fromUri(if (fileUri.scheme == "file") Uri.parse(fileUri.path) else fileUri) }
+    val exoPlayer = remember { ExoPlayer.Builder(context).build().apply { setMediaItem(mediaItem); prepare(); playWhenReady = true } }
 
-    val mediaItem = remember(fileUri) {
-        if (fileUri.scheme == "file") {
-            MediaItem.fromUri(Uri.parse(fileUri.path))
-        } else {
-            MediaItem.fromUri(fileUri)
-        }
-    }
-
-    val exoPlayer = remember {
-        ExoPlayer.Builder(context).build().apply {
-            setMediaItem(mediaItem)
-            prepare()
-            playWhenReady = true
-        }
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black)
-    ) {
-        AndroidView(
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    player = exoPlayer
-                    useController = true
-                }
-            },
-            modifier = Modifier.fillMaxSize()
-        )
-
-        IconButton(
-            onClick = { onDismiss() },
-            modifier = Modifier
-                .padding(16.dp)
-                .align(Alignment.TopStart)
-                .background(Color.Black.copy(alpha = 0.4f), shape = CircleShape)
-        ) {
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+        AndroidView(factory = { ctx -> PlayerView(ctx).apply { player = exoPlayer; useController = true } }, modifier = Modifier.fillMaxSize())
+        IconButton(onClick = { onDismiss() }, modifier = Modifier.padding(16.dp).align(Alignment.TopStart).background(Color.Black.copy(alpha = 0.4f), shape = CircleShape)) {
             Icon(imageVector = Icons.Default.ArrowBack, contentDescription = "Zamknij", tint = Color.White)
         }
     }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            exoPlayer.release()
-        }
-    }
+    DisposableEffect(Unit) { onDispose { exoPlayer.release() } }
 }
 
-fun isVideoFile(fileName: String): Boolean {
-    val ext = MimeTypeMap.getFileExtensionFromUrl(fileName) ?: fileName.substringAfterLast('.', "")
-    val videoExtensions = setOf("mp4", "mkv", "mov", "webm", "3gp")
-    return videoExtensions.contains(ext.lowercase())
-}
-
-fun isAudioFile(fileName: String): Boolean {
-    val ext = MimeTypeMap.getFileExtensionFromUrl(fileName) ?: fileName.substringAfterLast('.', "")
-    val audioExtensions = setOf("mp3", "wav", "m4a", "aac", "ogg")
-    return audioExtensions.contains(ext.lowercase())
-}
-
-fun isMediaFile(fileName: String): Boolean {
-    return isVideoFile(fileName) || isAudioFile(fileName)
-}
+fun isVideoFile(name: String): Boolean = setOf("mp4", "mkv", "mov", "webm").contains(name.substringAfterLast('.', "").lowercase())
+fun isAudioFile(name: String): Boolean = setOf("mp3", "wav", "m4a", "aac").contains(name.substringAfterLast('.', "").lowercase())
+fun isMediaFile(name: String): Boolean = isVideoFile(name) || isAudioFile(name)
