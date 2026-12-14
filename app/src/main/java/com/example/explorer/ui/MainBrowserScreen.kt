@@ -59,19 +59,26 @@ fun MainBrowserScreen(
     var searchQuery by remember { mutableStateOf("") }
 
         // Podmień cały blok LaunchedEffect na ten:
-            LaunchedEffect(currentPath, searchQuery, refreshTrigger) {
+        LaunchedEffect(currentPath, searchQuery, refreshTrigger) {
         isLoading = true
         errorMessage = null
         try {
+            // DEBOUNCING: Jeśli użytkownik pisze, czekamy 500ms przed startem szukania
+            if (searchQuery.trim().isNotEmpty()) {
+                kotlinx.coroutines.delay(500)
+            }
+
             val result = withContext(Dispatchers.IO) {
                 if (searchQuery.trim().isEmpty()) {
                     repository.getFiles(currentPath)
                 } else {
-                    // POPRAWKA: Wywołujemy naszą lokalną funkcję, podając jako punkt startowy rootPath (cały telefon)
-                    searchRecursive(java.io.File(rootPath), searchQuery)
+                    // Przekazujemy coroutineContext, aby funkcja wiedziała, kiedy przestać szukać
+                    searchRecursive(java.io.File(rootPath), searchQuery, coroutineContext)
                 }
             }
             fileItems = result
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // Ciche przechwycenie anulowania - ignorujemy, bo zaraz ruszy nowe szukanie
         } catch (e: Exception) {
             errorMessage = e.localizedMessage ?: "Błąd odczytu"
         } finally {
@@ -406,12 +413,16 @@ fun isVideoFile(name: String): Boolean = setOf("mp4", "mkv", "mov", "webm").cont
 fun isAudioFile(name: String): Boolean = setOf("mp3", "wav", "m4a", "aac").contains(name.substringAfterLast('.', "").lowercase())
 fun isMediaFile(name: String): Boolean = isVideoFile(name) || isAudioFile(name)
 // Doklej na sam dół pliku MainBrowserScreen.kt
-fun searchRecursive(rootDir: java.io.File, query: String): List<com.example.explorer.data.FileItem> {
+// Podmień funkcję na samym dole pliku MainBrowserScreen.kt
+fun searchRecursive(rootDir: java.io.File, query: String, coroutineContext: kotlin.coroutines.CoroutineContext): List<com.example.explorer.data.FileItem> {
     val resultList = mutableListOf<com.example.explorer.data.FileItem>()
     if (query.trim().isEmpty()) return resultList
     
     val files = rootDir.listFiles() ?: return resultList
     for (file in files) {
+        // Kluczowa linia: sprawdza, czy Compose nie anulował tego zadania, zapobiega crashom
+        try { kotlinx.coroutines.ensureActive(coroutineContext) } catch (e: Exception) { return resultList }
+        
         if (file.name.startsWith(".")) continue
         
         if (file.name.contains(query, ignoreCase = true)) {
@@ -425,7 +436,7 @@ fun searchRecursive(rootDir: java.io.File, query: String): List<com.example.expl
             )
         }
         if (file.isDirectory) {
-            resultList.addAll(searchRecursive(file, query))
+            resultList.addAll(searchRecursive(file, query, coroutineContext))
         }
     }
     return resultList.sortedWith(
