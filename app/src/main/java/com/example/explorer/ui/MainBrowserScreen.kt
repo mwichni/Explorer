@@ -59,7 +59,7 @@ fun MainBrowserScreen(
     var searchQuery by remember { mutableStateOf("") }
 
         // Podmień cały blok LaunchedEffect na ten:
-        LaunchedEffect(currentPath, searchQuery, refreshTrigger) {
+            LaunchedEffect(currentPath, searchQuery, refreshTrigger) {
         isLoading = true
         errorMessage = null
         try {
