@@ -74,7 +74,7 @@ fun MainBrowserScreen(
             }
             fileItems = result
         } catch (e: kotlinx.coroutines.CancellationException) {
-            // Ignorujemy anulowanie
+            // Ignorujemy anulowanie korutyny przy szybkim pisaniu
         } catch (e: Exception) {
             errorMessage = e.localizedMessage ?: "Błąd odczytu"
         } finally {
@@ -260,9 +260,31 @@ fun MainBrowserScreen(
                             isSearching = false
                             searchQuery = ""
                         }
+                        
+                        val ext = item.name.substringAfterLast('.', "").lowercase()
+
                         if (item.isDirectory) {
                             val separator = if (currentPath.endsWith("/")) "" else "/"
                             pathStack.add("$currentPath$separator${item.name}")
+                        } else if (ext == "zip") {
+                            // NOWOŚĆ: Wykorzystanie Twojego CompressionUtils w osobnym wątku
+                            scope.launch {
+                                isLoading = true
+                                withContext(Dispatchers.IO) {
+                                    try {
+                                        val zipFile = File("$currentPath/${item.name}")
+                                        val targetDirName = item.name.substringBeforeLast('.')
+                                        val targetDir = File(currentPath, targetDirName)
+                                        if (!targetDir.exists()) targetDir.mkdirs()
+                                        
+                                        com.example.explorer.utils.CompressionUtils.unzipFile(zipFile, targetDir)
+                                    } catch (e: Exception) {
+                                        e.printStackTrace()
+                                    }
+                                }
+                                refreshTrigger++ // Przeładuj listę i pokaż rozpakowany folder
+                                isLoading = false
+                            }
                         } else if (isMediaFile(item.name)) {
                             onVideoClick(item.uri)
                         }
