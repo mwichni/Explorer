@@ -55,6 +55,9 @@ fun MainBrowserScreen(
     val scope = rememberCoroutineScope()
     var clipboard by remember { mutableStateOf<ClipboardData?>(null) }
 
+    var isSearching by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+
     LaunchedEffect(currentPath, refreshTrigger) {
         isLoading = true
         errorMessage = null
@@ -70,8 +73,13 @@ fun MainBrowserScreen(
         }
     }
 
-    BackHandler(enabled = pathStack.isNotEmpty()) {
-        pathStack.removeLast()
+    BackHandler(enabled = pathStack.isNotEmpty() || isSearching) {
+        if (isSearching) {
+            isSearching = false
+            searchQuery = ""
+        } else {
+            pathStack.removeLast()
+        }
     }
 
     val breadcrumbSegments = remember(currentPath, rootPath) {
@@ -92,54 +100,94 @@ fun MainBrowserScreen(
         segments
     }
 
+    val filteredFileItems = remember(fileItems, searchQuery) {
+        if (searchQuery.isEmpty()) {
+            fileItems
+        } else {
+            fileItems.filter { it.name.contains(searchQuery, ignoreCase = true) }
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
-                    androidx.compose.foundation.lazy.LazyRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Start
-                    ) {
-                        items(breadcrumbSegments.size) { index ->
-                            val (name, fullPath) = breadcrumbSegments[index]
-                            val isLast = index == breadcrumbSegments.size - 1
+                    if (isSearching) {
+                        TextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = { Text("Szukaj plików...") },
+                            singleLine = true,
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = Color.Transparent,
+                                unfocusedContainerColor = Color.Transparent
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        androidx.compose.foundation.lazy.LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Start
+                        ) {
+                            items(breadcrumbSegments.size) { index ->
+                                val (name, fullPath) = breadcrumbSegments[index]
+                                val isLast = index == breadcrumbSegments.size - 1
 
-                            Text(
-                                text = name,
-                                style = if (isLast) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
-                                color = if (isLast) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .clickable(!isLast) {
-                                        if (fullPath == rootPath) {
-                                            pathStack.clear()
-                                        } else {
-                                            val targetIndex = pathStack.indexOf(fullPath)
-                                            if (targetIndex != -1) {
-                                                while (pathStack.size > targetIndex + 1) {
-                                                    pathStack.removeLast()
+                                Text(
+                                    text = name,
+                                    style = if (isLast) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+                                    color = if (isLast) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .clickable(!isLast) {
+                                            if (fullPath == rootPath) {
+                                                pathStack.clear()
+                                            } else {
+                                                val targetIndex = pathStack.indexOf(fullPath)
+                                                if (targetIndex != -1) {
+                                                    while (pathStack.size > targetIndex + 1) {
+                                                        pathStack.removeLast()
+                                                    }
                                                 }
                                             }
                                         }
-                                    }
-                                    .padding(vertical = 4.dp, horizontal = 2.dp)
-                            )
-
-                            if (!isLast) {
-                                Text(
-                                    text = " > ",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 2.dp)
+                                        .padding(vertical = 4.dp, horizontal = 2.dp)
                                 )
+
+                                if (!isLast) {
+                                    Text(
+                                        text = " > ",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 2.dp)
+                                    )
+                                }
                             }
                         }
                     }
                 },
                 navigationIcon = {
-                    if (pathStack.isNotEmpty()) {
-                        IconButton(onClick = { pathStack.removeLast() }) {
+                    if (pathStack.isNotEmpty() || isSearching) {
+                        IconButton(onClick = {
+                            if (isSearching) {
+                                isSearching = false
+                                searchQuery = ""
+                            } else {
+                                pathStack.removeLast()
+                            }
+                        }) {
                             Icon(imageVector = Icons.Default.ArrowBack, contentDescription = "Wstecz")
+                        }
+                    }
+                },
+                actions = {
+                    if (isSearching) {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(imageVector = Icons.Default.Close, contentDescription = "Wyczyść")
+                        }
+                    } else {
+                        IconButton(onClick = { isSearching = true }) {
+                            Icon(imageVector = Icons.Default.Search, contentDescription = "Szukaj")
                         }
                     }
                 }
@@ -160,6 +208,7 @@ fun MainBrowserScreen(
                                     if (sourceFile.exists()) {
                                         if (data.mode == ClipboardMode.COPY) {
                                             sourceFile.copyRecursively(targetFile, overwrite = true)
+                                            clipboard = null
                                         } else {
                                             val moved = sourceFile.renameTo(targetFile)
                                             if (!moved) {
@@ -194,18 +243,22 @@ fun MainBrowserScreen(
                 Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                     Text(text = errorMessage!!, color = MaterialTheme.colorScheme.error)
                 }
-            } else if (fileItems.isEmpty()) {
+            } else if (filteredFileItems.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(text = "Ten folder jest pusty", style = MaterialTheme.typography.bodyMedium)
+                    Text(text = "Nie znaleziono plików", style = MaterialTheme.typography.bodyMedium)
                 }
             } else {
                 FileListView(
-                    fileItems = fileItems,
+                    fileItems = filteredFileItems,
                     currentPath = currentPath,
                     repository = repository,
                     onRefresh = { refreshTrigger++ },
                     onClipboardAction = { source, mode -> clipboard = ClipboardData(source, mode) },
                     onItemClick = { item ->
+                        if (isSearching) {
+                            isSearching = false
+                            searchQuery = ""
+                        }
                         if (item.isDirectory) {
                             val separator = if (currentPath.endsWith("/")) "" else "/"
                             pathStack.add("$currentPath$separator${item.name}")
