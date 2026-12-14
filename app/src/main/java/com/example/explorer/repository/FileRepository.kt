@@ -138,4 +138,41 @@ class FileRepository {
             e.printStackTrace()
             false
         }
+        // Przeszukuje rekurencyjnie cały folder i jego podfoldery w poszukiwaniu frazy
+    suspend fun searchAllFiles(rootPath: String, query: String): List<FileItem> = withContext(Dispatchers.IO) {
+        val resultList = mutableListOf<FileItem>()
+        if (query.trim().isEmpty()) return@withContext resultList
+        
+        val startDir = File(rootPath)
+        
+        // Funkcja wewnętrzna przechodząca przez drzewo katalogów
+        fun searchRecursive(dir: File) {
+            val files = dir.listFiles() ?: return
+            for (file in files) {
+                if (file.name.startsWith(".")) continue // Pomijamy ukryte pliki
+                
+                if (file.name.contains(query, ignoreCase = true)) {
+                    resultList.add(
+                        FileItem(
+                            name = file.name,
+                            uri = android.net.Uri.fromFile(file),
+                            isDirectory = file.isDirectory,
+                            size = if (!file.isDirectory) file.length() else 0L
+                        )
+                    )
+                }
+                // Jeśli to folder, wchodzimy głębiej
+                if (file.isDirectory) {
+                    searchRecursive(file)
+                }
+            }
+        }
+        
+        searchRecursive(startDir)
+        
+        // Sortowanie: foldery na górze, potem pliki alfabetycznie
+        return@withContext resultList.sortedWith(
+            compareBy<FileItem> { !it.isDirectory }.thenBy { it.name.lowercase() }
+        )
+    }
     }

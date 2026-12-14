@@ -58,20 +58,28 @@ fun MainBrowserScreen(
     var isSearching by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
 
-    LaunchedEffect(currentPath, refreshTrigger) {
+        // Podmień cały blok LaunchedEffect na ten:
+    LaunchedEffect(currentPath, searchQuery, refreshTrigger) {
         isLoading = true
         errorMessage = null
         try {
             val result = withContext(Dispatchers.IO) {
-                repository.getFiles(currentPath)
+                if (searchQuery.trim().isEmpty()) {
+                    // Standardowe wczytywanie plików w folderze
+                    repository.getFiles(currentPath)
+                } else {
+                    // NOWOŚĆ: Głębokie wyszukiwanie w całej pamięci / od folderu root
+                    repository.searchAllFiles(rootPath, searchQuery)
+                }
             }
             fileItems = result
         } catch (e: Exception) {
-            errorMessage = e.localizedMessage ?: "Błąd odczytu katalogu"
+            errorMessage = e.localizedMessage ?: "Błąd odczytu"
         } finally {
             isLoading = false
         }
     }
+
 
     BackHandler(enabled = pathStack.isNotEmpty() || isSearching) {
         if (isSearching) {
