@@ -84,7 +84,39 @@ fun MainBrowserScreen(
         } finally {
             isLoading = false
         }
+    }// Podmień funkcję na samym dole pliku MainBrowserScreen.kt
+fun searchRecursive(rootDir: java.io.File, query: String, coroutineContext: kotlin.coroutines.CoroutineContext): List<com.example.explorer.data.FileItem> {
+    val resultList = mutableListOf<com.example.explorer.data.FileItem>()
+    if (query.trim().isEmpty()) return resultList
+    
+    // Pobieramy status czy zadanie nadrzędne w Compose jest nadal aktywne
+    val isActive = coroutineContext[kotlinx.coroutines.Job]?.isActive ?: true
+    if (!isActive) return resultList
+
+    val files = rootDir.listFiles() ?: return resultList
+    for (file in files) {
+        if (file.name.startsWith(".")) continue
+        
+        if (file.name.contains(query, ignoreCase = true)) {
+            resultList.add(
+                com.example.explorer.data.FileItem(
+                    name = file.name,
+                    uri = android.net.Uri.fromFile(file),
+                    isDirectory = file.isDirectory,
+                    size = if (!file.isDirectory) file.length() else 0L
+                )
+            )
+        }
+        if (file.isDirectory) {
+            // Przekazujemy kontekst głębiej do podfolderów
+            resultList.addAll(searchRecursive(file, query, coroutineContext))
+        }
     }
+    return resultList.sortedWith(
+        compareBy<com.example.explorer.data.FileItem> { !it.isDirectory }.thenBy { it.name.lowercase() }
+    )
+}
+
 
     BackHandler(enabled = pathStack.isNotEmpty() || isSearching) {
         if (isSearching) {
@@ -414,15 +446,17 @@ fun isAudioFile(name: String): Boolean = setOf("mp3", "wav", "m4a", "aac").conta
 fun isMediaFile(name: String): Boolean = isVideoFile(name) || isAudioFile(name)
 // Doklej na sam dół pliku MainBrowserScreen.kt
 // Podmień funkcję na samym dole pliku MainBrowserScreen.kt
+// Podmień funkcję na samym dole pliku MainBrowserScreen.kt
 fun searchRecursive(rootDir: java.io.File, query: String, coroutineContext: kotlin.coroutines.CoroutineContext): List<com.example.explorer.data.FileItem> {
     val resultList = mutableListOf<com.example.explorer.data.FileItem>()
     if (query.trim().isEmpty()) return resultList
     
+    // Pobieramy status czy zadanie nadrzędne w Compose jest nadal aktywne
+    val isActive = coroutineContext[kotlinx.coroutines.Job]?.isActive ?: true
+    if (!isActive) return resultList
+
     val files = rootDir.listFiles() ?: return resultList
     for (file in files) {
-        // Kluczowa linia: sprawdza, czy Compose nie anulował tego zadania, zapobiega crashom
-        try { kotlinx.coroutines.ensureActive(coroutineContext) } catch (e: Exception) { return resultList }
-        
         if (file.name.startsWith(".")) continue
         
         if (file.name.contains(query, ignoreCase = true)) {
@@ -436,10 +470,12 @@ fun searchRecursive(rootDir: java.io.File, query: String, coroutineContext: kotl
             )
         }
         if (file.isDirectory) {
+            // Przekazujemy kontekst głębiej do podfolderów
             resultList.addAll(searchRecursive(file, query, coroutineContext))
         }
     }
     return resultList.sortedWith(
         compareBy<com.example.explorer.data.FileItem> { !it.isDirectory }.thenBy { it.name.lowercase() }
     )
+}
 }
