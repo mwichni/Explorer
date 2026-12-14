@@ -352,12 +352,44 @@ fun FileListView(
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = if (item.isDirectory) Icons.Default.Home else Icons.Default.Info,
-                        contentDescription = null,
-                        tint = if (item.isDirectory) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.size(32.dp)
-                    )
+                    val ext = item.name.substringAfterLast('.', "").lowercase()
+                    val isImage = ext in listOf("jpg", "jpeg", "png", "webp", "gif")
+
+                    if (isImage) {
+                        var bitmap by remember(item.name) { mutableStateOf<android.graphics.Bitmap?>(null) }
+                        
+                        LaunchedEffect(item.name) {
+                            withContext(Dispatchers.IO) {
+                                try {
+                                    val imgFile = File(currentPath, item.name)
+                                    if (imgFile.exists()) {
+                                        val options = android.graphics.BitmapFactory.Options().apply {
+                                            inJustDecodeBounds = true
+                                        }
+                                        android.graphics.BitmapFactory.decodeFile(imgFile.absolutePath, options)
+                                        options.inSampleSize = 4
+                                        options.inJustDecodeBounds = false
+                                        bitmap = android.graphics.BitmapFactory.decodeFile(imgFile.absolutePath, options)
+                                    }
+                                } catch (e: Exception) { e.printStackTrace() }
+                            }
+                        }
+
+                        if (bitmap != null) {
+                            androidx.compose.foundation.Image(
+                                bitmap = androidx.compose.ui.graphics.asImageBitmap(bitmap!!),
+                                contentDescription = null,
+                                modifier = Modifier.size(32.dp).androidx.compose.ui.draw.clip(CircleShape),
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                            )
+                        } else {
+                            Icon(imageVector = Icons.Default.Info, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(32.dp))
+                        }
+                    } else {
+                        val icon = if (item.isDirectory) Icons.Default.Home else Icons.Default.Info
+                        Icon(imageVector = icon, contentDescription = null, tint = if (item.isDirectory) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary, modifier = Modifier.size(32.dp))
+                    }
+
                     Spacer(modifier = Modifier.width(16.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(text = item.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -368,7 +400,6 @@ fun FileListView(
                 }
             }
         }
-
         selectedItemForMenu?.let { item ->
             AlertDialog(
                 onDismissRequest = { selectedItemForMenu = null },
@@ -425,7 +456,6 @@ fun FileListView(
         }
     }
 }
-
 fun formatFileSize(size: Long): String {
     if (size <= 0) return "0 B"
     val units = arrayOf("B", "KB", "MB", "GB", "TB")
