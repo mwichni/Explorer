@@ -46,10 +46,8 @@ fun MainBrowserScreen(
     var isLoading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     
-    // Licznik do wymuszania ponownego wczytania listy po modyfikacji pliku
     var refreshTrigger by remember { mutableStateOf(0) }
 
-    // Efekt uruchamia się przy zmianie katalogu LUB po zmianie licznika refreshTrigger
     LaunchedEffect(currentPath, refreshTrigger) {
         isLoading = true
         errorMessage = null
@@ -69,25 +67,72 @@ fun MainBrowserScreen(
         pathStack.removeLast()
     }
 
-    val breadcrumbTitle = remember(currentPath, rootPath) {
-        if (currentPath == rootPath) {
-            "Pamięć wewnętrzna"
-        } else {
+    // KROK 1: Logika rozbijania ścieżki na klikalne segmenty
+    val breadcrumbSegments = remember(currentPath, rootPath) {
+        val segments = mutableListOf<Pair<String, String>>() // Para: Nazwa wyświetlana, Pełna ścieżka
+        segments.add(Pair("Pamięć wewnętrzna", rootPath))
+        
+        if (currentPath != rootPath) {
             val relativePath = currentPath.removePrefix(rootPath).trim('/')
-            "Pamięć > " + relativePath.replace("/", " > ")
+            if (relativePath.isNotEmpty()) {
+                val parts = relativePath.split("/")
+                var accumulatedPath = rootPath
+                for (part in parts) {
+                    accumulatedPath = "$accumulatedPath/$part"
+                    segments.add(Pair(part, accumulatedPath))
+                }
+            }
         }
+        segments
     }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(
-                        text = breadcrumbTitle,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    // KROK 2: Pozioma, przewijana lista folderów w ścieżce
+                    androidx.compose.foundation.lazy.LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Start
+                    ) {
+                        items(breadcrumbSegments.size) { index ->
+                            val (name, fullPath) = breadcrumbSegments[index]
+                            val isLast = index == breadcrumbSegments.size - 1
+
+                            Text(
+                                text = name,
+                                style = if (isLast) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+                                color = if (isLast) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .clickable(!isLast) {
+                                        // Czyścimy stos i cofamy się dokładnie do klikniętego folderu
+                                        if (fullPath == rootPath) {
+                                            pathStack.clear()
+                                        } else {
+                                            val targetIndex = pathStack.indexOf(fullPath)
+                                            if (targetIndex != -1) {
+                                                // Obcinamy stos do wybranego folderu
+                                                while (pathStack.size > targetIndex + 1) {
+                                                    pathStack.removeLast()
+                                                }
+                                            }
+                                        }
+                                    }
+                                    .padding(vertical = 4.dp, horizontal = 2.dp)
+                            )
+
+                            // Dodajemy strzałkę rozdzielającą między folderami (oprócz ostatniego)
+                            if (!isLast) {
+                                Text(
+                                    text = " > ",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 2.dp)
+                                )
+                            }
+                        }
+                    }
                 },
                 navigationIcon = {
                     if (pathStack.isNotEmpty()) {
@@ -98,6 +143,7 @@ fun MainBrowserScreen(
                 }
             )
         }
+        // ... CAŁA RESZTA KODU POZOSTAJE BEZ ZMIAN ...
     ) { paddingValues ->
         Box(
             modifier = Modifier
