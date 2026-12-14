@@ -89,13 +89,23 @@ class LocalHttpServer {
 }
 
 fun getWifiIpAddress(context: android.content.Context): String {
-    val wm = context.applicationContext.getSystemService(android.content.Context.WIFI_SERVICE) as android.net.wifi.WifiManager
-    val ipAddress = wm.connectionInfo.ipAddress
-    return String.format(
-        "%d.%d.%d.%d",
-        ipAddress and 0xff,
-        ipAddress shr 8 and 0xff,
-        ipAddress shr 16 and 0xff,
-        ipAddress shr 24 and 0xff
-    )
+    try {
+        val interfaces = java.net.NetworkInterface.getNetworkInterfaces()
+        while (interfaces.hasMoreElements()) {
+            val networkInterface = interfaces.nextElement()
+            // Szukamy aktywnego interfejsu Wi-Fi (zazwyczaj wlan0)
+            if (networkInterface.name.contains("wlan") || networkInterface.name.contains("ap")) {
+                val addresses = networkInterface.inetAddresses
+                while (addresses.hasMoreElements()) {
+                    val address = addresses.nextElement()
+                    if (!address.isLoopbackAddress && address is java.net.Inet4Address) {
+                        return address.hostAddress ?: "127.0.0.1"
+                    }
+                }
+            }
+        }
+    } catch (e: Exception) {
+        e.printStackTrace()
+    }
+    return "127.0.0.1" // Adres awaryjny (localhost), jeśli Wi-Fi jest wyłączone
 }
