@@ -32,6 +32,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+// Struktury danych dla obsługi Schowka (Kopiuj / Wytnij)
+data class ClipboardData(
+    val sourcePath: String,
+    val mode: ClipboardMode
+)
+enum class ClipboardMode { COPY, CUT }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainBrowserScreen(
@@ -47,6 +53,10 @@ fun MainBrowserScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     
     var refreshTrigger by remember { mutableStateOf(0) }
+    val scope = rememberCoroutineScope()
+
+    // Stan globalnego schowka w aplikacji
+    var clipboard by remember { mutableStateOf<ClipboardData?>(null) }
 
     LaunchedEffect(currentPath, refreshTrigger) {
         isLoading = true
@@ -67,9 +77,8 @@ fun MainBrowserScreen(
         pathStack.removeLast()
     }
 
-    // KROK 1: Logika rozbijania ścieżki na klikalne segmenty
     val breadcrumbSegments = remember(currentPath, rootPath) {
-        val segments = mutableListOf<Pair<String, String>>() // Para: Nazwa wyświetlana, Pełna ścieżka
+        val segments = mutableListOf<Pair<String, String>>()
         segments.add(Pair("Pamięć wewnętrzna", rootPath))
         
         if (currentPath != rootPath) {
@@ -90,7 +99,6 @@ fun MainBrowserScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    // KROK 2: Pozioma, przewijana lista folderów w ścieżce
                     androidx.compose.foundation.lazy.LazyRow(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -106,13 +114,11 @@ fun MainBrowserScreen(
                                 color = if (isLast) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
                                 modifier = Modifier
                                     .clickable(!isLast) {
-                                        // Czyścimy stos i cofamy się dokładnie do klikniętego folderu
                                         if (fullPath == rootPath) {
                                             pathStack.clear()
                                         } else {
                                             val targetIndex = pathStack.indexOf(fullPath)
                                             if (targetIndex != -1) {
-                                                // Obcinamy stos do wybranego folderu
                                                 while (pathStack.size > targetIndex + 1) {
                                                     pathStack.removeLast()
                                                 }
@@ -122,7 +128,6 @@ fun MainBrowserScreen(
                                     .padding(vertical = 4.dp, horizontal = 2.dp)
                             )
 
-                            // Dodajemy strzałkę rozdzielającą między folderami (oprócz ostatniego)
                             if (!isLast) {
                                 Text(
                                     text = " > ",
@@ -142,8 +147,30 @@ fun MainBrowserScreen(
                     }
                 }
             )
+        },
+        floatingActionButton = {
+            clipboard?.let { data ->
+                ExtendedFloatingActionButton(
+                    text = { Text(if (data.mode == ClipboardMode.COPY) "Wklej kopię" else "Przenieś tutaj") },
+                    icon = { Icon(Icons.Default.Check, contentDescription = "Wklej") },
+                    onClick = {
+                        scope.launch {
+                            isLoading = true
+                            if (data.mode == ClipboardMode.COPY) {
+                                repository.copyFile(data.sourcePath, currentPath)
+                            } else {
+                                val res = repository.moveFile(data.sourcePath, currentPath)
+                                if (res) clipboard = null
+                            }
+                            refreshTrigger++
+                            isLoading = false
+                        }
+                    },
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
         }
-        // ... CAŁA RESZTA KODU POZOSTAJE BEZ ZMIAN ...
     ) { paddingValues ->
         Box(
             modifier = Modifier
@@ -184,6 +211,9 @@ fun MainBrowserScreen(
                     currentPath = currentPath,
                     repository = repository,
                     onRefresh = { refreshTrigger++ },
+                    onClipboardAction = { source, mode ->
+                        clipboard = ClipboardData(source, mode)
+                    },
                     onItemClick = { item ->
                         if (item.isDirectory) {
                             val separator = if (currentPath.endsWith("/")) "" else "/"
@@ -207,6 +237,7 @@ fun FileListView(
     currentPath: String,
     repository: FileRepository,
     onRefresh: () -> Unit,
+    onClipboardAction: (String, ClipboardMode) -> Unit,
     onItemClick: (FileItem) -> Unit
 ) {
     var selectedItemForMenu by remember { mutableStateOf<FileItem?>(null) }
@@ -281,27 +312,38 @@ fun FileListView(
             }
         }
 
-        // Menu wyboru akcji po długim kliknięciu
         selectedItemForMenu?.let { item ->
             AlertDialog(
                 onDismissRequest = { selectedItemForMenu = null },
                 title = { Text(text = item.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                text = { Text("Wybierz akcję, którą chcesz wykonać na tym elemencie.") },
+                text = { Text("Zarządzaj plikiem lub folderem. Wybierz operację.") },
                 confirmButton = {
                     TextButton(onClick = { selectedItemForMenu = null }) { Text("Anuluj") }
                 },
                 dismissButton = {
-                    Row {
-                        TextButton(onClick = { showRenameDialog = true }) { Text("Zmień nazwę") }
-                        TextButton(onClick = { showDeleteDialog = true }) { 
-                            Text("Usuń", color = MaterialTheme.colorScheme.error) 
+                    Column {
+                        Row {
+                            TextButton(onClick = { 
+                                onClipboardAction("$currentPath/${item.name}", ClipboardMode.COPY)
+                                selectedItemForMenu = null
+                            }) { Text("Kopiuj") }
+                            
+                            TextButton(onClick = { 
+                                onClipboardAction("$currentPath/${item.name}", ClipboardMode.CUT)
+                                selectedItemForMenu = null
+                            }) { Text("Wytnij") }
+                        }
+                        Row {
+                            TextButton(onClick = { showRenameDialog = true }) { Text("Zmień nazwę") }
+                            TextButton(onClick = { showDeleteDialog = true }) { 
+                                Text("Usuń", color = MaterialTheme.colorScheme.error) 
+                            }
                         }
                     }
                 }
             )
         }
 
-        // Okno usuwania
         if (showDeleteDialog && selectedItemForMenu != null) {
             AlertDialog(
                 onDismissRequest = { showDeleteDialog = false; selectedItemForMenu = null },
@@ -327,7 +369,6 @@ fun FileListView(
             )
         }
 
-        // Okno zmiany nazwy
         if (showRenameDialog && selectedItemForMenu != null) {
             AlertDialog(
                 onDismissRequest = { showRenameDialog = false; selectedItemForMenu = null },
@@ -357,7 +398,6 @@ fun FileListView(
         }
     }
 }
-
 fun formatFileSize(size: Long): String {
     if (size <= 0) return "0 B"
     val units = arrayOf("B", "KB", "MB", "GB", "TB")

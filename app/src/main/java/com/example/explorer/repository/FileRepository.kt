@@ -88,5 +88,54 @@ class FileRepository {
             false
         }
     }
-
 }
+    // Kopiowanie pliku lub całego folderu wraz z zawartością
+    suspend fun copyFile(sourcePath: String, destDirPath: String): Boolean = withContext(Dispatchers.IO) {
+        return@withContext try {
+            val source = File(sourcePath)
+            val destDir = File(destDirPath)
+            if (source.exists() && destDir.isDirectory) {
+                val target = File(destDir, source.name)
+                if (source.isDirectory) {
+                    source.copyRecursively(target, overwrite = true)
+                } else {
+                    source.copyTo(target, overwrite = true)
+                }
+                true
+            } else {
+                false
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
+    // Przenoszenie (Wytnij i wklej) pliku lub folderu
+    suspend fun moveFile(sourcePath: String, destDirPath: String): Boolean = withContext(Dispatchers.IO) {
+        return@withContext try {
+            val source = File(sourcePath)
+            val destDir = File(destDirPath)
+            if (source.exists() && destDir.isDirectory) {
+                val target = File(destDir, source.name)
+                // W systemie Android najszybszą i najbezpieczniejszą metodą przeniesienia 
+                // między katalogami jest renameTo. Jeśli to zawiedzie, robimy kopię i usuwamy źródło.
+                val success = source.renameTo(target)
+                if (!success) {
+                    if (source.isDirectory) {
+                        source.copyRecursively(target, overwrite = true)
+                        source.deleteRecursively()
+                    } else {
+                        source.copyTo(target, overwrite = true)
+                        source.delete()
+                    }
+                }
+                true
+            } else {
+                false
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
