@@ -18,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -74,7 +75,7 @@ fun MainBrowserScreen(
             }
             fileItems = result
         } catch (e: kotlinx.coroutines.CancellationException) {
-            // Ignorujemy anulowanie korutyny przy szybkim pisaniu
+            // Ignorujemy ciche anulowanie podczas szybkiego pisania
         } catch (e: Exception) {
             errorMessage = e.localizedMessage ?: "Błąd odczytu"
         } finally {
@@ -194,7 +195,7 @@ fun MainBrowserScreen(
                 }
             )
         },
-                floatingActionButton = {
+        floatingActionButton = {
             clipboard?.let { data ->
                 ExtendedFloatingActionButton(
                     text = { Text(if (data.mode == ClipboardMode.COPY) "Wklej kopię" else "Przenieś tutaj") },
@@ -233,7 +234,6 @@ fun MainBrowserScreen(
             }
         }
     ) { paddingValues ->
-        // NOWOŚĆ: Stan przechowujący aktualnie wybrany plik ZIP do rozpakowania
         var zipItemToUnzip by remember { mutableStateOf<FileItem?>(null) }
 
         Box(
@@ -270,7 +270,6 @@ fun MainBrowserScreen(
                             val separator = if (currentPath.endsWith("/")) "" else "/"
                             pathStack.add("$currentPath$separator${item.name}")
                         } else if (ext == "zip") {
-                            // ZMIANA: Zamiast wypakowywać z automatu, otwieramy okno dialogowe
                             zipItemToUnzip = item
                         } else if (isMediaFile(item.name)) {
                             onVideoClick(item.uri)
@@ -279,7 +278,6 @@ fun MainBrowserScreen(
                 )
             }
 
-            // NOWOŚĆ: Okno dialogowe z pytaniem o rozpakowanie w bieżącym katalogu
             zipItemToUnzip?.let { item ->
                 AlertDialog(
                     onDismissRequest = { zipItemToUnzip = null },
@@ -289,7 +287,7 @@ fun MainBrowserScreen(
                         Button(
                             onClick = {
                                 val selectedItem = item
-                                zipItemToUnzip = null // Zamykamy okno dialogowe
+                                zipItemToUnzip = null
                                 scope.launch {
                                     isLoading = true
                                     withContext(Dispatchers.IO) {
@@ -304,25 +302,20 @@ fun MainBrowserScreen(
                                             e.printStackTrace()
                                         }
                                     }
-                                    refreshTrigger++ // Odświeżenie widoku
+                                    refreshTrigger++
                                     isLoading = false
                                 }
                             }
-                        ) {
-                            Text("Rozpakuj")
-                        }
+                        ) { Text("Rozpakuj") }
                     },
                     dismissButton = {
-                        TextButton(onClick = { zipItemToUnzip = null }) {
-                            Text("Anuluj")
-                        }
+                        TextButton(onClick = { zipItemToUnzip = null }) { Text("Anuluj") }
                     }
                 )
             }
         }
     }
 }
-
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FileListView(
@@ -377,10 +370,11 @@ fun FileListView(
 
                         if (bitmap != null) {
                             androidx.compose.foundation.Image(
-                                bitmap = androidx.compose.ui.graphics.asImageBitmap(bitmap!!),
+                                bitmap = bitmap!!.asImageBitmap(),
                                 contentDescription = null,
-                                modifier = Modifier.size(32.dp).androidx.compose.ui.draw.clip(CircleShape),
-                                contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .background(Color.Transparent, shape = CircleShape)
                             )
                         } else {
                             Icon(imageVector = Icons.Default.Info, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(32.dp))
@@ -400,6 +394,7 @@ fun FileListView(
                 }
             }
         }
+
         selectedItemForMenu?.let { item ->
             AlertDialog(
                 onDismissRequest = { selectedItemForMenu = null },
@@ -456,6 +451,7 @@ fun FileListView(
         }
     }
 }
+
 fun formatFileSize(size: Long): String {
     if (size <= 0) return "0 B"
     val units = arrayOf("B", "KB", "MB", "GB", "TB")
