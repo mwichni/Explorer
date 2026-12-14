@@ -59,17 +59,16 @@ fun MainBrowserScreen(
     var searchQuery by remember { mutableStateOf("") }
 
         // Podmień cały blok LaunchedEffect na ten:
-    LaunchedEffect(currentPath, searchQuery, refreshTrigger) {
+        LaunchedEffect(currentPath, searchQuery, refreshTrigger) {
         isLoading = true
         errorMessage = null
         try {
             val result = withContext(Dispatchers.IO) {
                 if (searchQuery.trim().isEmpty()) {
-                    // Standardowe wczytywanie plików w folderze
                     repository.getFiles(currentPath)
                 } else {
-                    // NOWOŚĆ: Głębokie wyszukiwanie w całej pamięci / od folderu root
-                    repository.searchAllFiles(rootPath, searchQuery)
+                    // POPRAWKA: Wywołujemy naszą lokalną funkcję, podając jako punkt startowy rootPath (cały telefon)
+                    searchRecursive(java.io.File(rootPath), searchQuery)
                 }
             }
             fileItems = result
@@ -79,7 +78,6 @@ fun MainBrowserScreen(
             isLoading = false
         }
     }
-
 
     BackHandler(enabled = pathStack.isNotEmpty() || isSearching) {
         if (isSearching) {
@@ -407,3 +405,30 @@ fun VideoPlayerScreen(fileUri: Uri, onDismiss: () -> Unit) {
 fun isVideoFile(name: String): Boolean = setOf("mp4", "mkv", "mov", "webm").contains(name.substringAfterLast('.', "").lowercase())
 fun isAudioFile(name: String): Boolean = setOf("mp3", "wav", "m4a", "aac").contains(name.substringAfterLast('.', "").lowercase())
 fun isMediaFile(name: String): Boolean = isVideoFile(name) || isAudioFile(name)
+// Doklej na sam dół pliku MainBrowserScreen.kt
+fun searchRecursive(rootDir: java.io.File, query: String): List<com.example.explorer.data.FileItem> {
+    val resultList = mutableListOf<com.example.explorer.data.FileItem>()
+    if (query.trim().isEmpty()) return resultList
+    
+    val files = rootDir.listFiles() ?: return resultList
+    for (file in files) {
+        if (file.name.startsWith(".")) continue
+        
+        if (file.name.contains(query, ignoreCase = true)) {
+            resultList.add(
+                com.example.explorer.data.FileItem(
+                    name = file.name,
+                    uri = android.net.Uri.fromFile(file),
+                    isDirectory = file.isDirectory,
+                    size = if (!file.isDirectory) file.length() else 0L
+                )
+            )
+        }
+        if (file.isDirectory) {
+            resultList.addAll(searchRecursive(file, query))
+        }
+    }
+    return resultList.sortedWith(
+        compareBy<com.example.explorer.data.FileItem> { !it.isDirectory }.thenBy { it.name.lowercase() }
+    )
+}
