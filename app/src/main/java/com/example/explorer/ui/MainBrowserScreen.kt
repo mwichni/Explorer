@@ -58,65 +58,29 @@ fun MainBrowserScreen(
     var isSearching by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
 
-        // Podmień cały blok LaunchedEffect na ten:
-        LaunchedEffect(currentPath, searchQuery, refreshTrigger) {
+    LaunchedEffect(currentPath, searchQuery, refreshTrigger) {
         isLoading = true
         errorMessage = null
         try {
-            // DEBOUNCING: Jeśli użytkownik pisze, czekamy 500ms przed startem szukania
             if (searchQuery.trim().isNotEmpty()) {
                 kotlinx.coroutines.delay(500)
             }
-
             val result = withContext(Dispatchers.IO) {
                 if (searchQuery.trim().isEmpty()) {
                     repository.getFiles(currentPath)
                 } else {
-                    // Przekazujemy coroutineContext, aby funkcja wiedziała, kiedy przestać szukać
-                    searchRecursive(java.io.File(rootPath), searchQuery, coroutineContext)
+                    searchRecursive(File(rootPath), searchQuery, coroutineContext)
                 }
             }
             fileItems = result
         } catch (e: kotlinx.coroutines.CancellationException) {
-            // Ciche przechwycenie anulowania - ignorujemy, bo zaraz ruszy nowe szukanie
+            // Ignorujemy anulowanie
         } catch (e: Exception) {
             errorMessage = e.localizedMessage ?: "Błąd odczytu"
         } finally {
             isLoading = false
         }
-    }// Podmień funkcję na samym dole pliku MainBrowserScreen.kt
-fun searchRecursive(rootDir: java.io.File, query: String, coroutineContext: kotlin.coroutines.CoroutineContext): List<com.example.explorer.data.FileItem> {
-    val resultList = mutableListOf<com.example.explorer.data.FileItem>()
-    if (query.trim().isEmpty()) return resultList
-    
-    // Pobieramy status czy zadanie nadrzędne w Compose jest nadal aktywne
-    val isActive = coroutineContext[kotlinx.coroutines.Job]?.isActive ?: true
-    if (!isActive) return resultList
-
-    val files = rootDir.listFiles() ?: return resultList
-    for (file in files) {
-        if (file.name.startsWith(".")) continue
-        
-        if (file.name.contains(query, ignoreCase = true)) {
-            resultList.add(
-                com.example.explorer.data.FileItem(
-                    name = file.name,
-                    uri = android.net.Uri.fromFile(file),
-                    isDirectory = file.isDirectory,
-                    size = if (!file.isDirectory) file.length() else 0L
-                )
-            )
-        }
-        if (file.isDirectory) {
-            // Przekazujemy kontekst głębiej do podfolderów
-            resultList.addAll(searchRecursive(file, query, coroutineContext))
-        }
     }
-    return resultList.sortedWith(
-        compareBy<com.example.explorer.data.FileItem> { !it.isDirectory }.thenBy { it.name.lowercase() }
-    )
-}
-
 
     BackHandler(enabled = pathStack.isNotEmpty() || isSearching) {
         if (isSearching) {
@@ -143,14 +107,6 @@ fun searchRecursive(rootDir: java.io.File, query: String, coroutineContext: kotl
             }
         }
         segments
-    }
-
-    val filteredFileItems = remember(fileItems, searchQuery) {
-        if (searchQuery.isEmpty()) {
-            fileItems
-        } else {
-            fileItems.filter { it.name.contains(searchQuery, ignoreCase = true) }
-        }
     }
 
     Scaffold(
@@ -288,13 +244,13 @@ fun searchRecursive(rootDir: java.io.File, query: String, coroutineContext: kotl
                 Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                     Text(text = errorMessage!!, color = MaterialTheme.colorScheme.error)
                 }
-            } else if (filteredFileItems.isEmpty()) {
+            } else if (fileItems.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(text = "Nie znaleziono plików", style = MaterialTheme.typography.bodyMedium)
+                    Text(text = if (isSearching) "Nie znaleziono plików" else "Ten folder jest pusty", style = MaterialTheme.typography.bodyMedium)
                 }
             } else {
                 FileListView(
-                    fileItems = filteredFileItems,
+                    fileItems = fileItems,
                     currentPath = currentPath,
                     repository = repository,
                     onRefresh = { refreshTrigger++ },
@@ -444,38 +400,21 @@ fun VideoPlayerScreen(fileUri: Uri, onDismiss: () -> Unit) {
 fun isVideoFile(name: String): Boolean = setOf("mp4", "mkv", "mov", "webm").contains(name.substringAfterLast('.', "").lowercase())
 fun isAudioFile(name: String): Boolean = setOf("mp3", "wav", "m4a", "aac").contains(name.substringAfterLast('.', "").lowercase())
 fun isMediaFile(name: String): Boolean = isVideoFile(name) || isAudioFile(name)
-// Doklej na sam dół pliku MainBrowserScreen.kt
-// Podmień funkcję na samym dole pliku MainBrowserScreen.kt
-// Podmień funkcję na samym dole pliku MainBrowserScreen.kt
-fun searchRecursive(rootDir: java.io.File, query: String, coroutineContext: kotlin.coroutines.CoroutineContext): List<com.example.explorer.data.FileItem> {
-    val resultList = mutableListOf<com.example.explorer.data.FileItem>()
+
+fun searchRecursive(rootDir: File, query: String, coroutineContext: kotlin.coroutines.CoroutineContext): List<FileItem> {
+    val resultList = mutableListOf<FileItem>()
     if (query.trim().isEmpty()) return resultList
-    
-    // Pobieramy status czy zadanie nadrzędne w Compose jest nadal aktywne
     val isActive = coroutineContext[kotlinx.coroutines.Job]?.isActive ?: true
     if (!isActive) return resultList
-
     val files = rootDir.listFiles() ?: return resultList
     for (file in files) {
         if (file.name.startsWith(".")) continue
-        
         if (file.name.contains(query, ignoreCase = true)) {
-            resultList.add(
-                com.example.explorer.data.FileItem(
-                    name = file.name,
-                    uri = android.net.Uri.fromFile(file),
-                    isDirectory = file.isDirectory,
-                    size = if (!file.isDirectory) file.length() else 0L
-                )
-            )
+            resultList.add(FileItem(name = file.name, uri = Uri.fromFile(file), isDirectory = file.isDirectory, size = if (!file.isDirectory) file.length() else 0L))
         }
         if (file.isDirectory) {
-            // Przekazujemy kontekst głębiej do podfolderów
             resultList.addAll(searchRecursive(file, query, coroutineContext))
         }
     }
-    return resultList.sortedWith(
-        compareBy<com.example.explorer.data.FileItem> { !it.isDirectory }.thenBy { it.name.lowercase() }
-    )
-}
+    return resultList.sortedWith(compareBy<FileItem> { !it.isDirectory }.thenBy { it.name.lowercase() })
 }
