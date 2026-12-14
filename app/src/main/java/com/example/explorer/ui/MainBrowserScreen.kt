@@ -194,7 +194,7 @@ fun MainBrowserScreen(
                 }
             )
         },
-        floatingActionButton = {
+                floatingActionButton = {
             clipboard?.let { data ->
                 ExtendedFloatingActionButton(
                     text = { Text(if (data.mode == ClipboardMode.COPY) "Wklej kopię" else "Przenieś tutaj") },
@@ -233,6 +233,9 @@ fun MainBrowserScreen(
             }
         }
     ) { paddingValues ->
+        // NOWOŚĆ: Stan przechowujący aktualnie wybrany plik ZIP do rozpakowania
+        var zipItemToUnzip by remember { mutableStateOf<FileItem?>(null) }
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -267,26 +270,51 @@ fun MainBrowserScreen(
                             val separator = if (currentPath.endsWith("/")) "" else "/"
                             pathStack.add("$currentPath$separator${item.name}")
                         } else if (ext == "zip") {
-                            // NOWOŚĆ: Wykorzystanie Twojego CompressionUtils w osobnym wątku
-                            scope.launch {
-                                isLoading = true
-                                withContext(Dispatchers.IO) {
-                                    try {
-                                        val zipFile = File("$currentPath/${item.name}")
-                                        val targetDirName = item.name.substringBeforeLast('.')
-                                        val targetDir = File(currentPath, targetDirName)
-                                        if (!targetDir.exists()) targetDir.mkdirs()
-                                        
-                                        com.example.explorer.utils.CompressionUtils.unzipFile(zipFile, targetDir)
-                                    } catch (e: Exception) {
-                                        e.printStackTrace()
-                                    }
-                                }
-                                refreshTrigger++ // Przeładuj listę i pokaż rozpakowany folder
-                                isLoading = false
-                            }
+                            // ZMIANA: Zamiast wypakowywać z automatu, otwieramy okno dialogowe
+                            zipItemToUnzip = item
                         } else if (isMediaFile(item.name)) {
                             onVideoClick(item.uri)
+                        }
+                    }
+                )
+            }
+
+            // NOWOŚĆ: Okno dialogowe z pytaniem o rozpakowanie w bieżącym katalogu
+            zipItemToUnzip?.let { item ->
+                AlertDialog(
+                    onDismissRequest = { zipItemToUnzip = null },
+                    title = { Text("Rozpakuj archiwum") },
+                    text = { Text("Czy chcesz rozpakować plik '${item.name}' w tym folderze?") },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                val selectedItem = item
+                                zipItemToUnzip = null // Zamykamy okno dialogowe
+                                scope.launch {
+                                    isLoading = true
+                                    withContext(Dispatchers.IO) {
+                                        try {
+                                            val zipFile = File("$currentPath/${selectedItem.name}")
+                                            val targetDirName = selectedItem.name.substringBeforeLast('.')
+                                            val targetDir = File(currentPath, targetDirName)
+                                            if (!targetDir.exists()) targetDir.mkdirs()
+                                            
+                                            com.example.explorer.utils.CompressionUtils.unzipFile(zipFile, targetDir)
+                                        } catch (e: Exception) {
+                                            e.printStackTrace()
+                                        }
+                                    }
+                                    refreshTrigger++ // Odświeżenie widoku
+                                    isLoading = false
+                                }
+                            }
+                        ) {
+                            Text("Rozpakuj")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { zipItemToUnzip = null }) {
+                            Text("Anuluj")
                         }
                     }
                 )
@@ -294,6 +322,7 @@ fun MainBrowserScreen(
         }
     }
 }
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FileListView(
