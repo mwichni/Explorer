@@ -249,10 +249,7 @@ fun MainBrowserScreen(
                             Text("${formatFileSize(usedBytes)} / ${formatFileSize(totalBytes)}", style = MaterialTheme.typography.labelMedium)
                         }
                         Spacer(modifier = Modifier.height(6.dp))
-                        LinearProgressIndicator(
-                            progress = { progress },
-                            modifier = Modifier.fillMaxWidth().height(8.dp),
-                        )
+                        LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(8.dp))
                     }
                 }
             }
@@ -283,10 +280,9 @@ fun MainBrowserScreen(
                                 pathStack.add("$currentPath$separator${item.name}")
                             } else if (ext == "zip") {
                                 zipItemToUnzip = item
-                            }} else if (isTextFile(item.name)) {
-                        textFileToEdit = File("$currentPath/${item.name}")
+                            } else if (isTextFile(item.name)) {
+                                textFileToEdit = File("$currentPath/${item.name}")
                             } else if (isMediaFile(item.name)) {
-                            else if (isMediaFile(item.name)) {
                                 onVideoClick(item.uri)
                             }
                         }
@@ -320,6 +316,7 @@ fun MainBrowserScreen(
                         dismissButton = { TextButton(onClick = { zipItemToUnzip = null }) { Text("Anuluj") } }
                     )
                 }
+
                 textFileToEdit?.let { file ->
                     TextEditorDialog(
                         file = file,
@@ -369,11 +366,11 @@ fun FileListView(
     onItemClick: (FileItem) -> Unit
 ) {
     var selectedItemForMenu by remember { mutableStateOf<FileItem?>(null) }
+    var itemForProperties by remember { mutableStateOf<FileItem?>(null) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
     var newNameText by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
-    var itemForProperties by remember { mutableStateOf<FileItem?>(null) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(modifier = Modifier.fillMaxSize()) {
@@ -437,7 +434,7 @@ fun FileListView(
             AlertDialog(
                 onDismissRequest = { selectedItemForMenu = null },
                 title = { Text(text = item.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                text = { Text("Zarządzaj plikiem lub folderem.") },
+                text = { Text("Wybierz akcję dla tego elementu.") },
                 confirmButton = { TextButton(onClick = { selectedItemForMenu = null }) { Text("Anuluj") } },
                 dismissButton = {
                     Column {
@@ -448,19 +445,14 @@ fun FileListView(
                         Row {
                             TextButton(onClick = { showRenameDialog = true }) { Text("Zmień nazwę") }
                             TextButton(onClick = { itemForProperties = item; selectedItemForMenu = null }) { Text("Właściwości") }
+                        }
+                        Row {
                             TextButton(onClick = { showDeleteDialog = true }) { Text("Usuń", color = MaterialTheme.colorScheme.error) }
                         }
                     }
                 }
             )
         }
-        itemForProperties?.let { item ->
-            FilePropertiesDialog(
-                file = File("$currentPath/${item.name}"),
-                onDismiss = { itemForProperties = null }
-            )
-        }
-
 
         if (showDeleteDialog && selectedItemForMenu != null) {
             AlertDialog(
@@ -495,9 +487,15 @@ fun FileListView(
                 dismissButton = { TextButton(onClick = { showRenameDialog = false; selectedItemForMenu = null }) { Text("Anuluj") } }
             )
         }
+
+        itemForProperties?.let { item ->
+            FilePropertiesDialog(
+                file = File("$currentPath/${item.name}"),
+                onDismiss = { itemForProperties = null }
+            )
+        }
     }
 }
-
 fun formatFileSize(size: Long): String {
     if (size <= 0) return "0 B"
     val units = arrayOf("B", "KB", "MB", "GB", "TB")
@@ -521,8 +519,13 @@ fun VideoPlayerScreen(fileUri: Uri, onDismiss: () -> Unit) {
 }
 
 fun isVideoFile(name: String): Boolean = setOf("mp4", "mkv", "mov", "webm").contains(name.substringAfterLast('.', "").lowercase())
-fun isAudioFile(name: String): Boolean = setOf("mp3", "wav", "m4a", "aac").contains(name.substringAfterLast('.', "").lowercase())
+fun isAudioFile(name: String): Boolean = setOf("mp3", "wav", "m4a", "aac", "ogg").contains(name.substringAfterLast('.', "").lowercase())
 fun isMediaFile(name: String): Boolean = isVideoFile(name) || isAudioFile(name)
+
+fun isTextFile(name: String): Boolean {
+    val ext = name.substringAfterLast('.', "").lowercase()
+    return ext in setOf("txt", "md", "json", "xml", "kt", "java", "py", "js", "html", "css", "csv", "log", "ini", "cfg")
+}
 
 fun searchRecursive(rootDir: File, query: String, coroutineContext: kotlin.coroutines.CoroutineContext): List<FileItem> {
     val resultList = mutableListOf<FileItem>()
@@ -541,12 +544,6 @@ fun searchRecursive(rootDir: File, query: String, coroutineContext: kotlin.corou
     }
     return resultList
 }
-// Doklej na sam dół pliku MainBrowserScreen.kt
-
-fun isTextFile(name: String): Boolean {
-    val ext = name.substringAfterLast('.', "").lowercase()
-    return ext in setOf("txt", "md", "json", "xml", "kt", "java", "py", "js", "html", "css", "csv", "log", "ini", "cfg")
-}
 
 @Composable
 fun TextEditorDialog(file: File, onDismiss: () -> Unit, onSaved: () -> Unit) {
@@ -557,7 +554,6 @@ fun TextEditorDialog(file: File, onDismiss: () -> Unit, onSaved: () -> Unit) {
     LaunchedEffect(file) {
         withContext(Dispatchers.IO) {
             try {
-                // Ograniczamy podgląd do 200 KB, aby nie zawiesić telefonu przy ogromnych logach
                 content = if (file.length() > 200 * 1024) {
                     file.readText().take(200 * 1024) + "\n\n... [Plik ucięty - powyżej 200 KB]"
                 } else {
@@ -577,9 +573,7 @@ fun TextEditorDialog(file: File, onDismiss: () -> Unit, onSaved: () -> Unit) {
             OutlinedTextField(
                 value = content,
                 onValueChange = { if (isLoaded) content = it },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(300.dp),
+                modifier = Modifier.fillMaxWidth().height(300.dp),
                 textStyle = MaterialTheme.typography.bodySmall
             )
         },
@@ -594,16 +588,12 @@ fun TextEditorDialog(file: File, onDismiss: () -> Unit, onSaved: () -> Unit) {
                                 onSaved()
                                 onDismiss()
                             }
-                        } catch (e: Exception) {
-                            e.printStackTrace()
-                        }
+                        } catch (e: Exception) { e.printStackTrace() }
                     }
                 }
             ) { Text("Zapisz") }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Zamknij") }
-        }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Zamknij") } }
     )
 }
 
@@ -632,8 +622,6 @@ fun FilePropertiesDialog(file: File, onDismiss: () -> Unit) {
                 Text("Uprawnienia: ${if (file.canRead()) "Odczyt " else ""}${if (file.canWrite()) "Zapis" else ""}", style = MaterialTheme.typography.bodySmall)
             }
         },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("OK") }
-        }
+        confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } }
     )
 }
