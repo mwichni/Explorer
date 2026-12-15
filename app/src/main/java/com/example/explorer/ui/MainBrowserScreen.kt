@@ -47,11 +47,13 @@ fun MainBrowserScreen(
     repository: FileRepository,
     onVideoClick: (Uri) -> Unit
 ) {
-    val pathStack = androidx.compose.runtime.saveable.rememberSaveable(
-    saver = androidx.compose.runtime.saveable.listSaver(
-        save = { it.toList() },
-        restore = { androidx.compose.runtime.toMutableStateList(it) })
+        val pathStack = androidx.compose.runtime.saveable.rememberSaveable(
+        saver = androidx.compose.runtime.saveable.listSaver(
+            save = { it.toList() },
+            restore = { mutableStateListOf(*it.toTypedArray()) }
+        )
         ) { mutableStateListOf<String>() }
+
     val currentPath = pathStack.lastOrNull() ?: rootPath
 
     var rawFileItems by remember { mutableStateOf<List<FileItem>>(emptyList()) }
