@@ -33,11 +33,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-data class ClipboardData(
-    val sourcePath: String,
-    val mode: ClipboardMode
-)
+data class ClipboardData(val sourcePath: String, val mode: ClipboardMode)
 enum class ClipboardMode { COPY, CUT }
+enum class SortType { NAME, SIZE, DATE }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainBrowserScreen(
@@ -48,7 +46,7 @@ fun MainBrowserScreen(
     val pathStack = remember { mutableStateListOf<String>() }
     val currentPath = pathStack.lastOrNull() ?: rootPath
 
-    var fileItems by remember { mutableStateOf<List<FileItem>>(emptyList()) }
+    var rawFileItems by remember { mutableStateOf<List<FileItem>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     
@@ -58,6 +56,13 @@ fun MainBrowserScreen(
 
     var isSearching by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+
+    var sortType by remember { mutableStateOf(SortType.NAME) }
+    var showSortMenu by remember { mutableStateOf(false) }
+    var showNewFolderDialog by remember { mutableStateOf(false) }
+    var newFolderName by remember { mutableStateOf("") }
+
+    val storageInfo = remember(refreshTrigger) { repository.getStorageInfo() }
 
     LaunchedEffect(currentPath, searchQuery, refreshTrigger) {
         isLoading = true
@@ -73,13 +78,20 @@ fun MainBrowserScreen(
                     searchRecursive(File(rootPath), searchQuery, coroutineContext)
                 }
             }
-            fileItems = result
+            rawFileItems = result
         } catch (e: kotlinx.coroutines.CancellationException) {
-            // Ignorujemy ciche anulowanie podczas szybkiego pisania
         } catch (e: Exception) {
             errorMessage = e.localizedMessage ?: "Błąd odczytu"
         } finally {
             isLoading = false
+        }
+    }
+
+    val fileItems = remember(rawFileItems, sortType) {
+        when (sortType) {
+            SortType.NAME -> rawFileItems.sortedWith(compareBy<FileItem> { !it.isDirectory }.thenBy { it.name.lowercase() })
+            SortType.SIZE -> rawFileItems.sortedWith(compareBy<FileItem> { !it.isDirectory }.thenByDescending { it.size })
+            SortType.DATE -> rawFileItems.sortedWith(compareBy<FileItem> { !it.isDirectory }.thenByDescending { it.lastModified })
         }
     }
 
@@ -95,7 +107,6 @@ fun MainBrowserScreen(
     val breadcrumbSegments = remember(currentPath, rootPath) {
         val segments = mutableListOf<Pair<String, String>>()
         segments.add(Pair("Pamięć wewnętrzna", rootPath))
-        
         if (currentPath != rootPath) {
             val relativePath = currentPath.removePrefix(rootPath).trim('/')
             if (relativePath.isNotEmpty()) {
@@ -118,51 +129,35 @@ fun MainBrowserScreen(
                         TextField(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
-                            placeholder = { Text("Szukaj plików...") },
+                            placeholder = { Text("Szukaj...") },
                             singleLine = true,
-                            colors = TextFieldDefaults.colors(
-                                focusedContainerColor = Color.Transparent,
-                                unfocusedContainerColor = Color.Transparent
-                            ),
+                            colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent),
                             modifier = Modifier.fillMaxWidth()
                         )
                     } else {
                         androidx.compose.foundation.lazy.LazyRow(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Start
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             items(breadcrumbSegments.size) { index ->
                                 val (name, fullPath) = breadcrumbSegments[index]
                                 val isLast = index == breadcrumbSegments.size - 1
-
                                 Text(
                                     text = name,
                                     style = if (isLast) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
                                     color = if (isLast) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier
-                                        .clickable(!isLast) {
-                                            if (fullPath == rootPath) {
-                                                pathStack.clear()
-                                            } else {
-                                                val targetIndex = pathStack.indexOf(fullPath)
-                                                if (targetIndex != -1) {
-                                                    while (pathStack.size > targetIndex + 1) {
-                                                        pathStack.removeLast()
-                                                    }
-                                                }
+                                    modifier = Modifier.clickable(!isLast) {
+                                        if (fullPath == rootPath) pathStack.clear()
+                                        else {
+                                            val targetIndex = pathStack.indexOf(fullPath)
+                                            if (targetIndex != -1) {
+                                                while (pathStack.size > targetIndex + 1) pathStack.removeLast()
                                             }
                                         }
-                                        .padding(vertical = 4.dp, horizontal = 2.dp)
+                                    }.padding(vertical = 4.dp, horizontal = 2.dp)
                                 )
-
                                 if (!isLast) {
-                                    Text(
-                                        text = " > ",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 2.dp)
-                                    )
+                                    Text(text = " > ", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
@@ -171,25 +166,24 @@ fun MainBrowserScreen(
                 navigationIcon = {
                     if (pathStack.isNotEmpty() || isSearching) {
                         IconButton(onClick = {
-                            if (isSearching) {
-                                isSearching = false
-                                searchQuery = ""
-                            } else {
-                                pathStack.removeLast()
-                            }
-                        }) {
-                            Icon(imageVector = Icons.Default.ArrowBack, contentDescription = "Wstecz")
-                        }
+                            if (isSearching) { isSearching = false; searchQuery = "" }
+                            else pathStack.removeLast()
+                        }) { Icon(Icons.Default.ArrowBack, contentDescription = "Wstecz") }
                     }
                 },
                 actions = {
                     if (isSearching) {
-                        IconButton(onClick = { searchQuery = "" }) {
-                            Icon(imageVector = Icons.Default.Close, contentDescription = "Wyczyść")
-                        }
+                        IconButton(onClick = { searchQuery = "" }) { Icon(Icons.Default.Close, contentDescription = "Wyczyść") }
                     } else {
-                        IconButton(onClick = { isSearching = true }) {
-                            Icon(imageVector = Icons.Default.Search, contentDescription = "Szukaj")
+                        IconButton(onClick = { isSearching = true }) { Icon(Icons.Default.Search, contentDescription = "Szukaj") }
+                        IconButton(onClick = { newFolderName = ""; showNewFolderDialog = true }) { Icon(Icons.Default.Add, contentDescription = "Nowy folder") }
+                        Box {
+                            IconButton(onClick = { showSortMenu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Sortuj") }
+                            DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
+                                DropdownMenuItem(text = { Text("Sortuj: Nazwa") }, onClick = { sortType = SortType.NAME; showSortMenu = false })
+                                DropdownMenuItem(text = { Text("Sortuj: Rozmiar") }, onClick = { sortType = SortType.SIZE; showSortMenu = false })
+                                DropdownMenuItem(text = { Text("Sortuj: Data") }, onClick = { sortType = SortType.DATE; showSortMenu = false })
+                            }
                         }
                     }
                 }
@@ -220,9 +214,7 @@ fun MainBrowserScreen(
                                             clipboard = null
                                         }
                                     }
-                                } catch (e: Exception) {
-                                    e.printStackTrace()
-                                }
+                                } catch (e: Exception) { e.printStackTrace() }
                             }
                             refreshTrigger++
                             isLoading = false
@@ -236,56 +228,74 @@ fun MainBrowserScreen(
     ) { paddingValues ->
         var zipItemToUnzip by remember { mutableStateOf<FileItem?>(null) }
 
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(top = paddingValues.calculateTopPadding(), bottom = paddingValues.calculateBottomPadding())
         ) {
-            if (isLoading) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            } else if (errorMessage != null) {
-                Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                    Text(text = errorMessage!!, color = MaterialTheme.colorScheme.error)
-                }
-            } else if (fileItems.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(text = if (isSearching) "Nie znaleziono plików" else "Ten folder jest pusty", style = MaterialTheme.typography.bodyMedium)
-                }
-            } else {
-                FileListView(
-                    fileItems = fileItems,
-                    currentPath = currentPath,
-                    repository = repository,
-                    onRefresh = { refreshTrigger++ },
-                    onClipboardAction = { source, mode -> clipboard = ClipboardData(source, mode) },
-                    onItemClick = { item ->
-                        if (isSearching) {
-                            isSearching = false
-                            searchQuery = ""
-                        }
-                        
-                        val ext = item.name.substringAfterLast('.', "").lowercase()
+            if (currentPath == rootPath && !isSearching) {
+                val (totalBytes, freeBytes) = storageInfo
+                val usedBytes = totalBytes - freeBytes
+                val progress = if (totalBytes > 0) usedBytes.toFloat() / totalBytes.toFloat() else 0f
 
-                        if (item.isDirectory) {
-                            val separator = if (currentPath.endsWith("/")) "" else "/"
-                            pathStack.add("$currentPath$separator${item.name}")
-                        } else if (ext == "zip") {
-                            zipItemToUnzip = item
-                        } else if (isMediaFile(item.name)) {
-                            onVideoClick(item.uri)
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Pamięć urządzenia", style = MaterialTheme.typography.labelLarge)
+                            Text("${formatFileSize(usedBytes)} / ${formatFileSize(totalBytes)}", style = MaterialTheme.typography.labelMedium)
                         }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier.fillMaxWidth().height(8.dp),
+                        )
                     }
-                )
+                }
             }
 
-            zipItemToUnzip?.let { item ->
-                AlertDialog(
-                    onDismissRequest = { zipItemToUnzip = null },
-                    title = { Text("Rozpakuj archiwum") },
-                    text = { Text("Czy chcesz rozpakować plik '${item.name}' w tym folderze?") },
-                    confirmButton = {
-                        Button(
-                            onClick = {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                if (isLoading) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                } else if (errorMessage != null) {
+                    Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                        Text(text = errorMessage!!, color = MaterialTheme.colorScheme.error)
+                    }
+                } else if (fileItems.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(text = if (isSearching) "Nie znaleziono plików" else "Ten folder jest pusty", style = MaterialTheme.typography.bodyMedium)
+                    }
+                } else {
+                    FileListView(
+                        fileItems = fileItems,
+                        currentPath = currentPath,
+                        repository = repository,
+                        onRefresh = { refreshTrigger++ },
+                        onClipboardAction = { source, mode -> clipboard = ClipboardData(source, mode) },
+                        onItemClick = { item ->
+                            if (isSearching) { isSearching = false; searchQuery = "" }
+                            val ext = item.name.substringAfterLast('.', "").lowercase()
+                            if (item.isDirectory) {
+                                val separator = if (currentPath.endsWith("/")) "" else "/"
+                                pathStack.add("$currentPath$separator${item.name}")
+                            } else if (ext == "zip") {
+                                zipItemToUnzip = item
+                            } else if (isMediaFile(item.name)) {
+                                onVideoClick(item.uri)
+                            }
+                        }
+                    )
+                }
+
+                zipItemToUnzip?.let { item ->
+                    AlertDialog(
+                        onDismissRequest = { zipItemToUnzip = null },
+                        title = { Text("Rozpakuj archiwum") },
+                        text = { Text("Czy chcesz rozpakować plik '${item.name}' w tym folderze?") },
+                        confirmButton = {
+                            Button(onClick = {
                                 val selectedItem = item
                                 zipItemToUnzip = null
                                 scope.launch {
@@ -293,25 +303,46 @@ fun MainBrowserScreen(
                                     withContext(Dispatchers.IO) {
                                         try {
                                             val zipFile = File("$currentPath/${selectedItem.name}")
-                                            val targetDirName = selectedItem.name.substringBeforeLast('.')
-                                            val targetDir = File(currentPath, targetDirName)
+                                            val targetDir = File(currentPath, selectedItem.name.substringBeforeLast('.'))
                                             if (!targetDir.exists()) targetDir.mkdirs()
-                                            
                                             com.example.explorer.utils.CompressionUtils.unzipFile(zipFile, targetDir)
-                                        } catch (e: Exception) {
-                                            e.printStackTrace()
-                                        }
+                                        } catch (e: Exception) { e.printStackTrace() }
                                     }
                                     refreshTrigger++
                                     isLoading = false
                                 }
-                            }
-                        ) { Text("Rozpakuj") }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { zipItemToUnzip = null }) { Text("Anuluj") }
-                    }
-                )
+                            }) { Text("Rozpakuj") }
+                        },
+                        dismissButton = { TextButton(onClick = { zipItemToUnzip = null }) { Text("Anuluj") } }
+                    )
+                }
+
+                if (showNewFolderDialog) {
+                    AlertDialog(
+                        onDismissRequest = { showNewFolderDialog = false },
+                        title = { Text("Nowy folder") },
+                        text = {
+                            TextField(
+                                value = newFolderName,
+                                onValueChange = { newFolderName = it },
+                                placeholder = { Text("Nazwa folderu") },
+                                singleLine = true
+                            )
+                        },
+                        confirmButton = {
+                            Button(onClick = {
+                                if (newFolderName.isNotBlank()) {
+                                    scope.launch {
+                                        repository.createFolder(currentPath, newFolderName)
+                                        refreshTrigger++
+                                        showNewFolderDialog = false
+                                    }
+                                }
+                            }) { Text("Utwórz") }
+                        },
+                        dismissButton = { TextButton(onClick = { showNewFolderDialog = false }) { Text("Anuluj") } }
+                    )
+                }
             }
         }
     }
@@ -350,15 +381,12 @@ fun FileListView(
 
                     if (isImage) {
                         var bitmap by remember(item.name) { mutableStateOf<android.graphics.Bitmap?>(null) }
-                        
                         LaunchedEffect(item.name) {
                             withContext(Dispatchers.IO) {
                                 try {
                                     val imgFile = File(currentPath, item.name)
                                     if (imgFile.exists()) {
-                                        val options = android.graphics.BitmapFactory.Options().apply {
-                                            inJustDecodeBounds = true
-                                        }
+                                        val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
                                         android.graphics.BitmapFactory.decodeFile(imgFile.absolutePath, options)
                                         options.inSampleSize = 4
                                         options.inJustDecodeBounds = false
@@ -372,9 +400,7 @@ fun FileListView(
                             androidx.compose.foundation.Image(
                                 bitmap = bitmap!!.asImageBitmap(),
                                 contentDescription = null,
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .background(Color.Transparent, shape = CircleShape)
+                                modifier = Modifier.size(32.dp).background(Color.Transparent, shape = CircleShape)
                             )
                         } else {
                             Icon(imageVector = Icons.Default.Info, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(32.dp))
@@ -487,11 +513,11 @@ fun searchRecursive(rootDir: File, query: String, coroutineContext: kotlin.corou
     for (file in files) {
         if (file.name.startsWith(".")) continue
         if (file.name.contains(query, ignoreCase = true)) {
-            resultList.add(FileItem(name = file.name, uri = Uri.fromFile(file), isDirectory = file.isDirectory, size = if (!file.isDirectory) file.length() else 0L))
+            resultList.add(FileItem(name = file.name, uri = Uri.fromFile(file), isDirectory = file.isDirectory, size = if (!file.isDirectory) file.length() else 0L, lastModified = file.lastModified()))
         }
         if (file.isDirectory) {
             resultList.addAll(searchRecursive(file, query, coroutineContext))
         }
     }
-    return resultList.sortedWith(compareBy<FileItem> { !it.isDirectory }.thenBy { it.name.lowercase() })
+    return resultList
 }
