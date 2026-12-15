@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://android.com"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Tylna część teczki -->
+    <path
+        android:fillColor="#FFCA28"
+        android:pathData="M30,38 L30,34 C30,32.9 30.9,32 32,32 L46,32 L52,38 L76,38 C77.1,38 78,38.9 78,40 L78,44 L30,44 Z" />
+    <!-- Główna przednia część teczki -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M30,42 L78,42 C79.1,42 80,42.9 80,44 L80,72 C80,73.1 79.1,74 78,74 L30,74 C28.9,74 28,73.1 28,72 L28,44 C28,42.9 28.9,42 30,42 Z" />
+    <!-- Symbol linii plików na teczce -->
+    <path
+        android:fillColor="#1565C0"
+        android:pathData="M38,54 L70,54 L70,57 L38,57 Z M38,62 L58,62 L58,65 L38,65 Z" />
+</vector>
