@@ -8,13 +8,33 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 object CompressionUtils {
-    fun zipFile(sourceFile: File, zipFile: File) {
+
+    fun zipFiles(sourceFiles: List<File>, zipFile: File) {
         ZipOutputStream(FileOutputStream(zipFile)).use { zos ->
-            FileInputStream(sourceFile).use { fis ->
-                val buffer = ByteArray(1024)
+            for (file in sourceFiles) {
+                if (file.exists()) {
+                    addFileToZip(file, file.name, zos)
+                }
+            }
+        }
+    }
+
+    private fun addFileToZip(file: File, entryName: String, zos: ZipOutputStream) {
+        if (file.isDirectory) {
+            val children = file.listFiles()
+            if (children.isNullOrEmpty()) {
+                zos.putNextEntry(ZipEntry("$entryName/"))
+                zos.closeEntry()
+            } else {
+                for (child in children) {
+                    addFileToZip(child, "$entryName/${child.name}", zos)
+                }
+            }
+        } else {
+            FileInputStream(file).use { fis ->
+                val buffer = ByteArray(4096)
                 var len: Int
-                val entry = ZipEntry(sourceFile.name)
-                zos.putNextEntry(entry)
+                zos.putNextEntry(ZipEntry(entryName))
                 while (fis.read(buffer).also { len = it } > 0) {
                     zos.write(buffer, 0, len)
                 }

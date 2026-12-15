@@ -66,6 +66,9 @@ fun MainBrowserScreen(
     val selectedPaths = remember { mutableStateListOf<String>() }
     val isSelectionMode = selectedPaths.isNotEmpty()
     var showBatchDeleteDialog by remember { mutableStateOf(false) }
+    var showZipDialog by remember { mutableStateOf(false) }
+    var newZipName by remember { mutableStateOf("") }
+
 
     val storageInfo = remember(refreshTrigger) { repository.getStorageInfo() }
 
@@ -158,6 +161,15 @@ fun MainBrowserScreen(
                             clipboard = ClipboardData(selectedPaths.toList(), ClipboardMode.CUT)
                             selectedPaths.clear()
                         }) { Text("Wytnij") }
+                                                TextButton(onClick = {
+                            newZipName = if (selectedPaths.size == 1) {
+                                File(selectedPaths.first()).nameWithoutExtension + ".zip"
+                            } else {
+                                "Archiwum.zip"
+                            }
+                            showZipDialog = true
+                        }) { Text("ZIP") }
+
 
                         IconButton(onClick = { showBatchDeleteDialog = true }) {
                             Icon(Icons.Default.Delete, contentDescription = "Usuń", tint = MaterialTheme.colorScheme.error)
@@ -368,6 +380,42 @@ fun MainBrowserScreen(
                             ) { Text("Usuń") }
                         },
                         dismissButton = { TextButton(onClick = { showBatchDeleteDialog = false }) { Text("Anuluj") } }
+                    )
+                }
+                    if (showZipDialog) {
+                    AlertDialog(
+                        onDismissRequest = { showZipDialog = false },
+                        title = { Text("Spakuj do ZIP") },
+                        text = {
+                            TextField(
+                                value = newZipName,
+                                onValueChange = { newZipName = it },
+                                placeholder = { Text("Nazwa archiwum (.zip)") },
+                                singleLine = true
+                            )
+                        },
+                        confirmButton = {
+                            Button(onClick = {
+                                if (newZipName.isNotBlank()) {
+                                    val finalName = if (newZipName.endsWith(".zip", ignoreCase = true)) newZipName else "$newZipName.zip"
+                                    val filesToZip = selectedPaths.map { File(it) }
+                                    selectedPaths.clear()
+                                    showZipDialog = false
+                                    scope.launch {
+                                        isLoading = true
+                                        withContext(Dispatchers.IO) {
+                                            try {
+                                                val targetZip = File(currentPath, finalName)
+                                                com.example.explorer.utils.CompressionUtils.zipFiles(filesToZip, targetZip)
+                                            } catch (e: Exception) { e.printStackTrace() }
+                                        }
+                                        refreshTrigger++
+                                        isLoading = false
+                                    }
+                                }
+                            }) { Text("Spakuj") }
+                        },
+                        dismissButton = { TextButton(onClick = { showZipDialog = false }) { Text("Anuluj") } }
                     )
                 }
 
