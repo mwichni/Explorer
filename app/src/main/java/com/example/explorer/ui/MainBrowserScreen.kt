@@ -14,7 +14,9 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -598,7 +600,11 @@ fun FileListView(
                 onDismissRequest = { selectedItemNameForMenu = null },
                 title = { Text(text = itemName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 text = {
-                    Column(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                    ) {
                         MenuOptionItem(text = "Zaznacz wiele") { onToggleSelection(fullPath); selectedItemNameForMenu = null }
                         MenuOptionItem(text = "Kopiuj") { onClipboardAction(fullPath, ClipboardMode.COPY); selectedItemNameForMenu = null }
                         MenuOptionItem(text = "Wytnij") { onClipboardAction(fullPath, ClipboardMode.CUT); selectedItemNameForMenu = null }
@@ -752,7 +758,7 @@ fun TextEditorDialog(file: File, onDismiss: () -> Unit, onSaved: () -> Unit) {
             OutlinedTextField(
                 value = content,
                 onValueChange = { if (isLoaded) content = it },
-                modifier = Modifier.fillMaxWidth().height(300.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp),
                 textStyle = MaterialTheme.typography.bodySmall
             )
         },
@@ -790,7 +796,10 @@ fun FilePropertiesDialog(file: File, onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         title = { Text("Właściwości") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text("Nazwa: ${file.name}", style = MaterialTheme.typography.bodyMedium)
                 Text("Ścieżka: ${file.absolutePath}", style = MaterialTheme.typography.bodySmall)
                 Text("Rozmiar: $sizeText", style = MaterialTheme.typography.bodyMedium)
@@ -853,7 +862,7 @@ fun PdfViewerDialog(file: File, onDismiss: () -> Unit) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(380.dp)
+                    .heightIn(max = 320.dp)
                     .background(Color.DarkGray),
                 contentAlignment = Alignment.Center
             ) {
