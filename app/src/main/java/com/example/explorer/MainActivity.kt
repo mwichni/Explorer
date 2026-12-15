@@ -34,6 +34,15 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
+            // 1. Pobieramy aktualny stan motywu z systemu Android (działa dynamicznie w czasie rzeczywistym)
+            val isDarkTheme = androidx.compose.foundation.isSystemInDarkTheme()
+        
+            // 2. Dobieramy odpowiednią paletę Material 3
+            val colorScheme = if (isDarkTheme) {
+                androidx.compose.material3.darkColorScheme()
+            } else {
+                androidx.compose.material3.lightColorScheme()
+            }
             MaterialTheme {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
