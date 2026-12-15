@@ -19,6 +19,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -47,13 +49,12 @@ fun MainBrowserScreen(
     repository: FileRepository,
     onVideoClick: (Uri) -> Unit
 ) {
-        val pathStack = androidx.compose.runtime.saveable.rememberSaveable(
-        saver = androidx.compose.runtime.saveable.listSaver(
+    val pathStack = rememberSaveable(
+        saver = listSaver(
             save = { it.toList() },
             restore = { mutableStateListOf(*it.toTypedArray()) }
         )
-        ) { mutableStateListOf<String>() }
-
+    ) { mutableStateListOf<String>() }
     val currentPath = pathStack.lastOrNull() ?: rootPath
 
     var rawFileItems by remember { mutableStateOf<List<FileItem>>(emptyList()) }
@@ -64,24 +65,28 @@ fun MainBrowserScreen(
     val scope = rememberCoroutineScope()
     var clipboard by remember { mutableStateOf<ClipboardData?>(null) }
 
-    var isSearching by remember { mutableStateOf(false) }
-    var searchQuery by remember { mutableStateOf("") }
+    var isSearching by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
 
-    var sortType by remember { mutableStateOf(SortType.NAME) }
-    var showSortMenu by remember { mutableStateOf(false) }
-    var showNewFolderDialog by remember { mutableStateOf(false) }
-    var newFolderName by remember { mutableStateOf("") }
+    var sortType by rememberSaveable { mutableStateOf(SortType.NAME) }
+    var showSortMenu by rememberSaveable { mutableStateOf(false) }
+    var showNewFolderDialog by rememberSaveable { mutableStateOf(false) }
+    var newFolderName by rememberSaveable { mutableStateOf("") }
 
-    val selectedPaths = remember { mutableStateListOf<String>() }
+    val selectedPaths = rememberSaveable(
+        saver = listSaver(
+            save = { it.toList() },
+            restore = { mutableStateListOf(*it.toTypedArray()) }
+        )
+    ) { mutableStateListOf<String>() }
     val isSelectionMode = selectedPaths.isNotEmpty()
-    var showBatchDeleteDialog by remember { mutableStateOf(false) }
-    var showZipDialog by remember { mutableStateOf(false) }
-    var newZipName by remember { mutableStateOf("") }
+    var showBatchDeleteDialog by rememberSaveable { mutableStateOf(false) }
+    var showZipDialog by rememberSaveable { mutableStateOf(false) }
+    var newZipName by rememberSaveable { mutableStateOf("") }
 
     val storageInfo = remember(refreshTrigger) { repository.getStorageInfo() }
 
     LaunchedEffect(currentPath, searchQuery, refreshTrigger) {
-        selectedPaths.clear()
         isLoading = true
         errorMessage = null
         try {
@@ -116,7 +121,10 @@ fun MainBrowserScreen(
         when {
             isSelectionMode -> selectedPaths.clear()
             isSearching -> { isSearching = false; searchQuery = "" }
-            else -> pathStack.removeLast()
+            else -> {
+                selectedPaths.clear()
+                pathStack.removeLast()
+            }
         }
     }
 
@@ -204,6 +212,7 @@ fun MainBrowserScreen(
                                         style = if (isLast) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
                                         color = if (isLast) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.clickable(!isLast) {
+                                            selectedPaths.clear()
                                             if (fullPath == rootPath) pathStack.clear()
                                             else {
                                                 val targetIndex = pathStack.indexOf(fullPath)
@@ -224,7 +233,7 @@ fun MainBrowserScreen(
                         if (pathStack.isNotEmpty() || isSearching) {
                             IconButton(onClick = {
                                 if (isSearching) { isSearching = false; searchQuery = "" }
-                                else pathStack.removeLast()
+                                else { selectedPaths.clear(); pathStack.removeLast() }
                             }) { Icon(Icons.Default.ArrowBack, contentDescription = "Wstecz") }
                         }
                     },
@@ -288,9 +297,9 @@ fun MainBrowserScreen(
             }
         }
     ) { paddingValues ->
-        var zipItemToUnzip by remember { mutableStateOf<FileItem?>(null) }
-        var textFileToEdit by remember { mutableStateOf<File?>(null) }
-        var pdfFileToView by remember { mutableStateOf<File?>(null) }
+        var zipFileNameToUnzip by rememberSaveable { mutableStateOf<String?>(null) }
+        var textFilePathToEdit by rememberSaveable { mutableStateOf<String?>(null) }
+        var pdfFilePathToView by rememberSaveable { mutableStateOf<String?>(null) }
 
         Column(
             modifier = Modifier
@@ -346,7 +355,7 @@ fun MainBrowserScreen(
                             newZipName = File(fullPath).nameWithoutExtension + ".zip"
                             showZipDialog = true
                         },
-                        onUnzipSingle = { item -> zipItemToUnzip = item },
+                        onUnzipSingle = { item -> zipFileNameToUnzip = item.name },
                         onItemClick = { item ->
                             val fullPath = "$currentPath/${item.name}"
                             if (isSelectionMode) {
@@ -356,14 +365,15 @@ fun MainBrowserScreen(
                                 if (isSearching) { isSearching = false; searchQuery = "" }
                                 val ext = item.name.substringAfterLast('.', "").lowercase()
                                 if (item.isDirectory) {
+                                    selectedPaths.clear()
                                     val separator = if (currentPath.endsWith("/")) "" else "/"
                                     pathStack.add("$currentPath$separator${item.name}")
                                 } else if (ext == "zip") {
-                                    zipItemToUnzip = item
+                                    zipFileNameToUnzip = item.name
                                 } else if (ext == "pdf") {
-                                    pdfFileToView = File(fullPath)
+                                    pdfFilePathToView = fullPath
                                 } else if (isTextFile(item.name)) {
-                                    textFileToEdit = File(fullPath)
+                                    textFilePathToEdit = fullPath
                                 } else if (isMediaFile(item.name)) {
                                     onVideoClick(item.uri)
                                 }
@@ -433,21 +443,20 @@ fun MainBrowserScreen(
                     )
                 }
 
-                zipItemToUnzip?.let { item ->
+                zipFileNameToUnzip?.let { zipName ->
                     AlertDialog(
-                        onDismissRequest = { zipItemToUnzip = null },
+                        onDismissRequest = { zipFileNameToUnzip = null },
                         title = { Text("Rozpakuj archiwum") },
-                        text = { Text("Czy chcesz rozpakować plik '${item.name}' w tym folderze?") },
+                        text = { Text("Czy chcesz rozpakować plik '$zipName' w tym folderze?") },
                         confirmButton = {
                             Button(onClick = {
-                                val selectedItem = item
-                                zipItemToUnzip = null
+                                zipFileNameToUnzip = null
                                 scope.launch {
                                     isLoading = true
                                     withContext(Dispatchers.IO) {
                                         try {
-                                            val zipFile = File("$currentPath/${selectedItem.name}")
-                                            val targetDir = File(currentPath, selectedItem.name.substringBeforeLast('.'))
+                                            val zipFile = File("$currentPath/$zipName")
+                                            val targetDir = File(currentPath, zipName.substringBeforeLast('.'))
                                             if (!targetDir.exists()) targetDir.mkdirs()
                                             com.example.explorer.utils.CompressionUtils.unzipFile(zipFile, targetDir)
                                         } catch (e: Exception) { e.printStackTrace() }
@@ -457,16 +466,16 @@ fun MainBrowserScreen(
                                 }
                             }) { Text("Rozpakuj") }
                         },
-                        dismissButton = { TextButton(onClick = { zipItemToUnzip = null }) { Text("Anuluj") } }
+                        dismissButton = { TextButton(onClick = { zipFileNameToUnzip = null }) { Text("Anuluj") } }
                     )
                 }
 
-                pdfFileToView?.let { file ->
-                    PdfViewerDialog(file = file, onDismiss = { pdfFileToView = null })
+                pdfFilePathToView?.let { path ->
+                    PdfViewerDialog(file = File(path), onDismiss = { pdfFilePathToView = null })
                 }
 
-                textFileToEdit?.let { file ->
-                    TextEditorDialog(file = file, onDismiss = { textFileToEdit = null }, onSaved = { refreshTrigger++ })
+                textFilePathToEdit?.let { path ->
+                    TextEditorDialog(file = File(path), onDismiss = { textFilePathToEdit = null }, onSaved = { refreshTrigger++ })
                 }
 
                 if (showNewFolderDialog) {
@@ -502,11 +511,11 @@ fun FileListView(
     onUnzipSingle: (FileItem) -> Unit,
     onItemClick: (FileItem) -> Unit
 ) {
-    var selectedItemForMenu by remember { mutableStateOf<FileItem?>(null) }
-    var itemForProperties by remember { mutableStateOf<FileItem?>(null) }
-    var showDeleteDialog by remember { mutableStateOf(false) }
-    var showRenameDialog by remember { mutableStateOf(false) }
-    var newNameText by remember { mutableStateOf("") }
+    var selectedItemNameForMenu by rememberSaveable { mutableStateOf<String?>(null) }
+    var itemNameForProperties by rememberSaveable { mutableStateOf<String?>(null) }
+    var showDeleteDialog by rememberSaveable { mutableStateOf(false) }
+    var showRenameDialog by rememberSaveable { mutableStateOf(false) }
+    var newNameText by rememberSaveable { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val isSelectionMode = selectedPaths.isNotEmpty()
 
@@ -524,7 +533,7 @@ fun FileListView(
                             onClick = { onItemClick(item) },
                             onLongClick = {
                                 if (isSelectionMode) onToggleSelection(fullPath)
-                                else { selectedItemForMenu = item; newNameText = item.name }
+                                else { selectedItemNameForMenu = item.name; newNameText = item.name }
                             }
                         )
                         .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -580,68 +589,74 @@ fun FileListView(
             }
         }
 
-        selectedItemForMenu?.let { item ->
-            val fullPath = "$currentPath/${item.name}"
-            val isZip = item.name.substringAfterLast('.', "").lowercase() == "zip"
+        selectedItemNameForMenu?.let { itemName ->
+            val fullPath = "$currentPath/$itemName"
+            val fileObj = File(fullPath)
+            val isZip = itemName.substringAfterLast('.', "").lowercase() == "zip"
 
             AlertDialog(
-                onDismissRequest = { selectedItemForMenu = null },
-                title = { Text(text = item.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                onDismissRequest = { selectedItemNameForMenu = null },
+                title = { Text(text = itemName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 text = {
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        MenuOptionItem(text = "Zaznacz wiele") { onToggleSelection(fullPath); selectedItemForMenu = null }
-                        MenuOptionItem(text = "Kopiuj") { onClipboardAction(fullPath, ClipboardMode.COPY); selectedItemForMenu = null }
-                        MenuOptionItem(text = "Wytnij") { onClipboardAction(fullPath, ClipboardMode.CUT); selectedItemForMenu = null }
-                        if (isZip && !item.isDirectory) {
-                            MenuOptionItem(text = "Rozpakuj") { onUnzipSingle(item); selectedItemForMenu = null }
+                        MenuOptionItem(text = "Zaznacz wiele") { onToggleSelection(fullPath); selectedItemNameForMenu = null }
+                        MenuOptionItem(text = "Kopiuj") { onClipboardAction(fullPath, ClipboardMode.COPY); selectedItemNameForMenu = null }
+                        MenuOptionItem(text = "Wytnij") { onClipboardAction(fullPath, ClipboardMode.CUT); selectedItemNameForMenu = null }
+                        if (isZip && !fileObj.isDirectory) {
+                            MenuOptionItem(text = "Rozpakuj") {
+                                onUnzipSingle(FileItem(name = itemName, uri = Uri.fromFile(fileObj), isDirectory = false))
+                                selectedItemNameForMenu = null
+                            }
                         } else {
-                            MenuOptionItem(text = "Spakuj do ZIP") { onZipSingle(fullPath); selectedItemForMenu = null }
+                            MenuOptionItem(text = "Spakuj do ZIP") { onZipSingle(fullPath); selectedItemNameForMenu = null }
                         }
                         MenuOptionItem(text = "Zmień nazwę") { showRenameDialog = true }
-                        MenuOptionItem(text = "Właściwości") { itemForProperties = item; selectedItemForMenu = null }
+                        MenuOptionItem(text = "Właściwości") { itemNameForProperties = itemName; selectedItemNameForMenu = null }
                         MenuOptionItem(text = "Usuń", isDestructive = true) { showDeleteDialog = true }
                     }
                 },
-                confirmButton = { TextButton(onClick = { selectedItemForMenu = null }) { Text("Anuluj") } }
+                confirmButton = { TextButton(onClick = { selectedItemNameForMenu = null }) { Text("Anuluj") } }
             )
         }
 
-        if (showDeleteDialog && selectedItemForMenu != null) {
+        if (showDeleteDialog && selectedItemNameForMenu != null) {
+            val targetName = selectedItemNameForMenu!!
             AlertDialog(
-                onDismissRequest = { showDeleteDialog = false; selectedItemForMenu = null },
+                onDismissRequest = { showDeleteDialog = false; selectedItemNameForMenu = null },
                 title = { Text("Potwierdź usunięcie") },
-                text = { Text("Czy na pewno chcesz usunąć ${selectedItemForMenu!!.name}?") },
+                text = { Text("Czy na pewno chcesz usunąć $targetName?") },
                 confirmButton = {
                     Button(colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error), onClick = {
                         scope.launch {
-                            repository.deleteFile("$currentPath/${selectedItemForMenu!!.name}")
-                            onRefresh(); showDeleteDialog = false; selectedItemForMenu = null
+                            repository.deleteFile("$currentPath/$targetName")
+                            onRefresh(); showDeleteDialog = false; selectedItemNameForMenu = null
                         }
                     }) { Text("Usuń") }
                 },
-                dismissButton = { TextButton(onClick = { showDeleteDialog = false; selectedItemForMenu = null }) { Text("Anuluj") } }
+                dismissButton = { TextButton(onClick = { showDeleteDialog = false; selectedItemNameForMenu = null }) { Text("Anuluj") } }
             )
         }
 
-        if (showRenameDialog && selectedItemForMenu != null) {
+        if (showRenameDialog && selectedItemNameForMenu != null) {
+            val targetName = selectedItemNameForMenu!!
             AlertDialog(
-                onDismissRequest = { showRenameDialog = false; selectedItemForMenu = null },
+                onDismissRequest = { showRenameDialog = false; selectedItemNameForMenu = null },
                 title = { Text("Zmień nazwę") },
                 text = { TextField(value = newNameText, onValueChange = { newNameText = it }, singleLine = true) },
                 confirmButton = {
                     Button(onClick = {
                         scope.launch {
-                            repository.renameFile("$currentPath/${selectedItemForMenu!!.name}", newNameText)
-                            onRefresh(); showRenameDialog = false; selectedItemForMenu = null
+                            repository.renameFile("$currentPath/$targetName", newNameText)
+                            onRefresh(); showRenameDialog = false; selectedItemNameForMenu = null
                         }
                     }) { Text("Zapisz") }
                 },
-                dismissButton = { TextButton(onClick = { showRenameDialog = false; selectedItemForMenu = null }) { Text("Anuluj") } }
+                dismissButton = { TextButton(onClick = { showRenameDialog = false; selectedItemNameForMenu = null }) { Text("Anuluj") } }
             )
         }
 
-        itemForProperties?.let { item ->
-            FilePropertiesDialog(file = File("$currentPath/${item.name}"), onDismiss = { itemForProperties = null })
+        itemNameForProperties?.let { propName ->
+            FilePropertiesDialog(file = File("$currentPath/$propName"), onDismiss = { itemNameForProperties = null })
         }
     }
 }
@@ -709,21 +724,23 @@ fun searchRecursive(rootDir: File, query: String, coroutineContext: kotlin.corou
 
 @Composable
 fun TextEditorDialog(file: File, onDismiss: () -> Unit, onSaved: () -> Unit) {
-    var content by remember { mutableStateOf("Wczytywanie...") }
-    var isLoaded by remember { mutableStateOf(false) }
+    var content by rememberSaveable(file.absolutePath) { mutableStateOf("Wczytywanie...") }
+    var isLoaded by rememberSaveable(file.absolutePath) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(file) {
-        withContext(Dispatchers.IO) {
-            try {
-                content = if (file.length() > 200 * 1024) {
-                    file.readText().take(200 * 1024) + "\n\n... [Plik ucięty - powyżej 200 KB]"
-                } else {
-                    file.readText()
+        if (!isLoaded) {
+            withContext(Dispatchers.IO) {
+                try {
+                    content = if (file.length() > 200 * 1024) {
+                        file.readText().take(200 * 1024) + "\n\n... [Plik ucięty - powyżej 200 KB]"
+                    } else {
+                        file.readText()
+                    }
+                    isLoaded = true
+                } catch (e: Exception) {
+                    content = "Błąd odczytu pliku: ${e.localizedMessage}"
                 }
-                isLoaded = true
-            } catch (e: Exception) {
-                content = "Błąd odczytu pliku: ${e.localizedMessage}"
             }
         }
     }
@@ -786,7 +803,7 @@ fun FilePropertiesDialog(file: File, onDismiss: () -> Unit) {
 }
 @Composable
 fun PdfViewerDialog(file: File, onDismiss: () -> Unit) {
-    var currentPageIndex by remember { mutableStateOf(0) }
+    var currentPageIndex by rememberSaveable(file.absolutePath) { mutableStateOf(0) }
     var totalPages by remember { mutableStateOf(0) }
     var pageBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -803,7 +820,6 @@ fun PdfViewerDialog(file: File, onDismiss: () -> Unit) {
                 if (totalPages > 0) {
                     val safeIndex = currentPageIndex.coerceIn(0, totalPages - 1)
                     val page = renderer.openPage(safeIndex)
-                    // Renderujemy stronę z białym tłem (PDFy często mają przezroczyste tło)
                     val bmp = Bitmap.createBitmap(page.width * 2, page.height * 2, Bitmap.Config.ARGB_8888)
                     bmp.eraseColor(android.graphics.Color.WHITE)
                     page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
