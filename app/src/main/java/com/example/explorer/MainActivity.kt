@@ -43,7 +43,7 @@ class MainActivity : ComponentActivity() {
             } else {
                 androidx.compose.material3.lightColorScheme()
             }
-            MaterialTheme {
+            MaterialTheme(colorScheme = colorScheme) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
