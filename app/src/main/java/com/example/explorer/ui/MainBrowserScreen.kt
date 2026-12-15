@@ -33,7 +33,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-// Zbiorczy schowek obsługujący listę ścieżek
 data class ClipboardData(val sourcePaths: List<String>, val mode: ClipboardMode)
 enum class ClipboardMode { COPY, CUT }
 enum class SortType { NAME, SIZE, DATE }
@@ -68,7 +67,6 @@ fun MainBrowserScreen(
     var showBatchDeleteDialog by remember { mutableStateOf(false) }
     var showZipDialog by remember { mutableStateOf(false) }
     var newZipName by remember { mutableStateOf("") }
-
 
     val storageInfo = remember(refreshTrigger) { repository.getStorageInfo() }
 
@@ -136,7 +134,7 @@ fun MainBrowserScreen(
                         containerColor = MaterialTheme.colorScheme.secondaryContainer,
                         titleContentColor = MaterialTheme.colorScheme.onSecondaryContainer
                     ),
-                    title = { Text("Wybrano: ${selectedPaths.size}") },
+                    title = { Text("Wybrano: ${selectedPaths.size}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     navigationIcon = {
                         IconButton(onClick = { selectedPaths.clear() }) {
                             Icon(Icons.Default.Close, contentDescription = "Anuluj")
@@ -144,9 +142,8 @@ fun MainBrowserScreen(
                     },
                     actions = {
                         IconButton(onClick = {
-                            if (selectedPaths.size == fileItems.size) {
-                                selectedPaths.clear()
-                            } else {
+                            if (selectedPaths.size == fileItems.size) selectedPaths.clear()
+                            else {
                                 selectedPaths.clear()
                                 selectedPaths.addAll(fileItems.map { "$currentPath/${it.name}" })
                             }
@@ -161,15 +158,11 @@ fun MainBrowserScreen(
                             clipboard = ClipboardData(selectedPaths.toList(), ClipboardMode.CUT)
                             selectedPaths.clear()
                         }) { Text("Wytnij") }
-                                                TextButton(onClick = {
-                            newZipName = if (selectedPaths.size == 1) {
-                                File(selectedPaths.first()).nameWithoutExtension + ".zip"
-                            } else {
-                                "Archiwum.zip"
-                            }
+
+                        TextButton(onClick = {
+                            newZipName = if (selectedPaths.size == 1) File(selectedPaths.first()).nameWithoutExtension + ".zip" else "Archiwum.zip"
                             showZipDialog = true
                         }) { Text("ZIP") }
-
 
                         IconButton(onClick = { showBatchDeleteDialog = true }) {
                             Icon(Icons.Default.Delete, contentDescription = "Usuń", tint = MaterialTheme.colorScheme.error)
@@ -312,6 +305,7 @@ fun MainBrowserScreen(
                     }
                 }
             }
+
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 if (isLoading) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -335,6 +329,13 @@ fun MainBrowserScreen(
                         },
                         onRefresh = { refreshTrigger++ },
                         onClipboardAction = { source, mode -> clipboard = ClipboardData(listOf(source), mode) },
+                        onZipSingle = { fullPath ->
+                            selectedPaths.clear()
+                            selectedPaths.add(fullPath)
+                            newZipName = File(fullPath).nameWithoutExtension + ".zip"
+                            showZipDialog = true
+                        },
+                        onUnzipSingle = { item -> zipItemToUnzip = item },
                         onItemClick = { item ->
                             val fullPath = "$currentPath/${item.name}"
                             if (isSelectionMode) {
@@ -357,7 +358,6 @@ fun MainBrowserScreen(
                         }
                     )
                 }
-
                 if (showBatchDeleteDialog) {
                     AlertDialog(
                         onDismissRequest = { showBatchDeleteDialog = false },
@@ -382,7 +382,8 @@ fun MainBrowserScreen(
                         dismissButton = { TextButton(onClick = { showBatchDeleteDialog = false }) { Text("Anuluj") } }
                     )
                 }
-                    if (showZipDialog) {
+
+                if (showZipDialog) {
                     AlertDialog(
                         onDismissRequest = { showZipDialog = false },
                         title = { Text("Spakuj do ZIP") },
@@ -480,6 +481,8 @@ fun FileListView(
     onToggleSelection: (String) -> Unit,
     onRefresh: () -> Unit,
     onClipboardAction: (String, ClipboardMode) -> Unit,
+    onZipSingle: (String) -> Unit,
+    onUnzipSingle: (FileItem) -> Unit,
     onItemClick: (FileItem) -> Unit
 ) {
     var selectedItemForMenu by remember { mutableStateOf<FileItem?>(null) }
@@ -558,28 +561,30 @@ fun FileListView(
                 }
             }
         }
+
         selectedItemForMenu?.let { item ->
+            val fullPath = "$currentPath/${item.name}"
+            val isZip = item.name.substringAfterLast('.', "").lowercase() == "zip"
+
             AlertDialog(
                 onDismissRequest = { selectedItemForMenu = null },
                 title = { Text(text = item.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                text = { Text("Wybierz akcję dla tego elementu.") },
-                confirmButton = { TextButton(onClick = { selectedItemForMenu = null }) { Text("Anuluj") } },
-                dismissButton = {
-                    Column {
-                        Row {
-                            TextButton(onClick = { onToggleSelection("$currentPath/${item.name}"); selectedItemForMenu = null }) { Text("Zaznacz wiele") }
-                            TextButton(onClick = { itemForProperties = item; selectedItemForMenu = null }) { Text("Właściwości") }
+                text = {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        MenuOptionItem(text = "Zaznacz wiele") { onToggleSelection(fullPath); selectedItemForMenu = null }
+                        MenuOptionItem(text = "Kopiuj") { onClipboardAction(fullPath, ClipboardMode.COPY); selectedItemForMenu = null }
+                        MenuOptionItem(text = "Wytnij") { onClipboardAction(fullPath, ClipboardMode.CUT); selectedItemForMenu = null }
+                        if (isZip && !item.isDirectory) {
+                            MenuOptionItem(text = "Rozpakuj") { onUnzipSingle(item); selectedItemForMenu = null }
+                        } else {
+                            MenuOptionItem(text = "Spakuj do ZIP") { onZipSingle(fullPath); selectedItemForMenu = null }
                         }
-                        Row {
-                            TextButton(onClick = { onClipboardAction("$currentPath/${item.name}", ClipboardMode.COPY); selectedItemForMenu = null }) { Text("Kopiuj") }
-                            TextButton(onClick = { onClipboardAction("$currentPath/${item.name}", ClipboardMode.CUT); selectedItemForMenu = null }) { Text("Wytnij") }
-                        }
-                        Row {
-                            TextButton(onClick = { showRenameDialog = true }) { Text("Zmień nazwę") }
-                            TextButton(onClick = { showDeleteDialog = true }) { Text("Usuń", color = MaterialTheme.colorScheme.error) }
-                        }
+                        MenuOptionItem(text = "Zmień nazwę") { showRenameDialog = true }
+                        MenuOptionItem(text = "Właściwości") { itemForProperties = item; selectedItemForMenu = null }
+                        MenuOptionItem(text = "Usuń", isDestructive = true) { showDeleteDialog = true }
                     }
-                }
+                },
+                confirmButton = { TextButton(onClick = { selectedItemForMenu = null }) { Text("Anuluj") } }
             )
         }
 
@@ -621,6 +626,19 @@ fun FileListView(
             FilePropertiesDialog(file = File("$currentPath/${item.name}"), onDismiss = { itemForProperties = null })
         }
     }
+}
+
+@Composable
+fun MenuOptionItem(text: String, isDestructive: Boolean = false, onClick: () -> Unit) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodyLarge,
+        color = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 12.dp, horizontal = 4.dp)
+    )
 }
 fun formatFileSize(size: Long): String {
     if (size <= 0) return "0 B"
@@ -670,6 +688,7 @@ fun searchRecursive(rootDir: File, query: String, coroutineContext: kotlin.corou
     }
     return resultList
 }
+
 @Composable
 fun TextEditorDialog(file: File, onDismiss: () -> Unit, onSaved: () -> Unit) {
     var content by remember { mutableStateOf("Wczytywanie...") }
