@@ -540,11 +540,12 @@ fun FileListView(
                                 modifier = Modifier.size(32.dp).background(Color.Transparent, shape = CircleShape)
                             )
                         } else {
-                            Icon(imageVector = Icons.Default.Info, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(32.dp))
+                            Icon(imageVector = Icons.Default.Info, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(36.dp))
                         }
+                    } else if (item.isDirectory) {
+                        FolderVectorIcon(modifier = Modifier.size(36.dp))
                     } else {
-                        val icon = if (item.isDirectory) Icons.Default.Home else Icons.Default.Info
-                        Icon(imageVector = icon, contentDescription = null, tint = if (item.isDirectory) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary, modifier = Modifier.size(32.dp))
+                        FileVectorIcon(fileName = item.name, modifier = Modifier.size(36.dp))
                     }
 
                     Spacer(modifier = Modifier.width(16.dp))
