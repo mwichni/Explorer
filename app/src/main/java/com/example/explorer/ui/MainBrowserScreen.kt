@@ -1,9 +1,13 @@
 package com.example.explorer.ui
 
+import android.graphics.Bitmap
+import android.graphics.pdf.PdfRenderer
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.webkit.MimeTypeMap
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -280,6 +284,7 @@ fun MainBrowserScreen(
     ) { paddingValues ->
         var zipItemToUnzip by remember { mutableStateOf<FileItem?>(null) }
         var textFileToEdit by remember { mutableStateOf<File?>(null) }
+        var pdfFileToView by remember { mutableStateOf<File?>(null) }
 
         Column(
             modifier = Modifier
@@ -349,6 +354,8 @@ fun MainBrowserScreen(
                                     pathStack.add("$currentPath$separator${item.name}")
                                 } else if (ext == "zip") {
                                     zipItemToUnzip = item
+                                } else if (ext == "pdf") {
+                                    pdfFileToView = File(fullPath)
                                 } else if (isTextFile(item.name)) {
                                     textFileToEdit = File(fullPath)
                                 } else if (isMediaFile(item.name)) {
@@ -448,6 +455,10 @@ fun MainBrowserScreen(
                     )
                 }
 
+                pdfFileToView?.let { file ->
+                    PdfViewerDialog(file = file, onDismiss = { pdfFileToView = null })
+                }
+
                 textFileToEdit?.let { file ->
                     TextEditorDialog(file = file, onDismiss = { textFileToEdit = null }, onSaved = { refreshTrigger++ })
                 }
@@ -517,7 +528,7 @@ fun FileListView(
                     val isImage = ext in listOf("jpg", "jpeg", "png", "webp", "gif")
 
                     if (isImage) {
-                        var bitmap by remember(item.name) { mutableStateOf<android.graphics.Bitmap?>(null) }
+                        var bitmap by remember(item.name) { mutableStateOf<Bitmap?>(null) }
                         LaunchedEffect(item.name) {
                             withContext(Dispatchers.IO) {
                                 try {
@@ -534,13 +545,13 @@ fun FileListView(
                         }
 
                         if (bitmap != null) {
-                            androidx.compose.foundation.Image(
+                            Image(
                                 bitmap = bitmap!!.asImageBitmap(),
                                 contentDescription = null,
-                                modifier = Modifier.size(32.dp).background(Color.Transparent, shape = CircleShape)
+                                modifier = Modifier.size(36.dp).background(Color.Transparent, shape = CircleShape)
                             )
                         } else {
-                            Icon(imageVector = Icons.Default.Info, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(36.dp))
+                            FileVectorIcon(fileName = item.name, modifier = Modifier.size(36.dp))
                         }
                     } else if (item.isDirectory) {
                         FolderVectorIcon(modifier = Modifier.size(36.dp))
@@ -765,5 +776,97 @@ fun FilePropertiesDialog(file: File, onDismiss: () -> Unit) {
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } }
+    )
+}
+@Composable
+fun PdfViewerDialog(file: File, onDismiss: () -> Unit) {
+    var currentPageIndex by remember { mutableStateOf(0) }
+    var totalPages by remember { mutableStateOf(0) }
+    var pageBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(file, currentPageIndex) {
+        withContext(Dispatchers.IO) {
+            var pfd: ParcelFileDescriptor? = null
+            var renderer: PdfRenderer? = null
+            try {
+                pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                renderer = PdfRenderer(pfd)
+                totalPages = renderer.pageCount
+
+                if (totalPages > 0) {
+                    val safeIndex = currentPageIndex.coerceIn(0, totalPages - 1)
+                    val page = renderer.openPage(safeIndex)
+                    // Renderujemy stronę z białym tłem (PDFy często mają przezroczyste tło)
+                    val bmp = Bitmap.createBitmap(page.width * 2, page.height * 2, Bitmap.Config.ARGB_8888)
+                    bmp.eraseColor(android.graphics.Color.WHITE)
+                    page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    page.close()
+                    pageBitmap = bmp
+                }
+            } catch (e: Exception) {
+                errorMsg = "Nie można otworzyć PDF: ${e.localizedMessage}"
+            } finally {
+                try { renderer?.close() } catch (_: Exception) {}
+                try { pfd?.close() } catch (_: Exception) {}
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column {
+                Text(text = file.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (totalPages > 0) {
+                    Text(
+                        text = "Strona ${currentPageIndex + 1} z $totalPages",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        text = {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(380.dp)
+                    .background(Color.DarkGray),
+                contentAlignment = Alignment.Center
+            ) {
+                if (errorMsg != null) {
+                    Text(text = errorMsg!!, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp))
+                } else if (pageBitmap != null) {
+                    Image(
+                        bitmap = pageBitmap!!.asImageBitmap(),
+                        contentDescription = "Strona PDF",
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    CircularProgressIndicator()
+                }
+            }
+        },
+        confirmButton = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row {
+                    TextButton(
+                        enabled = currentPageIndex > 0,
+                        onClick = { currentPageIndex-- }
+                    ) { Text("< Poprzednia") }
+
+                    TextButton(
+                        enabled = currentPageIndex < totalPages - 1,
+                        onClick = { currentPageIndex++ }
+                    ) { Text("Następna >") }
+                }
+                TextButton(onClick = onDismiss) { Text("Zamknij") }
+            }
+        }
     )
 }
