@@ -33,7 +33,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-data class ClipboardData(val sourcePath: String, val mode: ClipboardMode)
+// Zbiorczy schowek obsługujący listę ścieżek
+data class ClipboardData(val sourcePaths: List<String>, val mode: ClipboardMode)
 enum class ClipboardMode { COPY, CUT }
 enum class SortType { NAME, SIZE, DATE }
 @OptIn(ExperimentalMaterial3Api::class)
@@ -62,9 +63,14 @@ fun MainBrowserScreen(
     var showNewFolderDialog by remember { mutableStateOf(false) }
     var newFolderName by remember { mutableStateOf("") }
 
+    val selectedPaths = remember { mutableStateListOf<String>() }
+    val isSelectionMode = selectedPaths.isNotEmpty()
+    var showBatchDeleteDialog by remember { mutableStateOf(false) }
+
     val storageInfo = remember(refreshTrigger) { repository.getStorageInfo() }
 
     LaunchedEffect(currentPath, searchQuery, refreshTrigger) {
+        selectedPaths.clear()
         isLoading = true
         errorMessage = null
         try {
@@ -95,12 +101,11 @@ fun MainBrowserScreen(
         }
     }
 
-    BackHandler(enabled = pathStack.isNotEmpty() || isSearching) {
-        if (isSearching) {
-            isSearching = false
-            searchQuery = ""
-        } else {
-            pathStack.removeLast()
+    BackHandler(enabled = pathStack.isNotEmpty() || isSearching || isSelectionMode) {
+        when {
+            isSelectionMode -> selectedPaths.clear()
+            isSearching -> { isSearching = false; searchQuery = "" }
+            else -> pathStack.removeLast()
         }
     }
 
@@ -120,100 +125,142 @@ fun MainBrowserScreen(
         }
         segments
     }
-
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    if (isSearching) {
-                        TextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            placeholder = { Text("Szukaj...") },
-                            singleLine = true,
-                            colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    } else {
-                        androidx.compose.foundation.lazy.LazyRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            items(breadcrumbSegments.size) { index ->
-                                val (name, fullPath) = breadcrumbSegments[index]
-                                val isLast = index == breadcrumbSegments.size - 1
-                                Text(
-                                    text = name,
-                                    style = if (isLast) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
-                                    color = if (isLast) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.clickable(!isLast) {
-                                        if (fullPath == rootPath) pathStack.clear()
-                                        else {
-                                            val targetIndex = pathStack.indexOf(fullPath)
-                                            if (targetIndex != -1) {
-                                                while (pathStack.size > targetIndex + 1) pathStack.removeLast()
+            if (isSelectionMode) {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        titleContentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                    ),
+                    title = { Text("Wybrano: ${selectedPaths.size}") },
+                    navigationIcon = {
+                        IconButton(onClick = { selectedPaths.clear() }) {
+                            Icon(Icons.Default.Close, contentDescription = "Anuluj")
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = {
+                            if (selectedPaths.size == fileItems.size) {
+                                selectedPaths.clear()
+                            } else {
+                                selectedPaths.clear()
+                                selectedPaths.addAll(fileItems.map { "$currentPath/${it.name}" })
+                            }
+                        }) { Icon(Icons.Default.CheckCircle, contentDescription = "Wszystko") }
+
+                        TextButton(onClick = {
+                            clipboard = ClipboardData(selectedPaths.toList(), ClipboardMode.COPY)
+                            selectedPaths.clear()
+                        }) { Text("Kopiuj") }
+
+                        TextButton(onClick = {
+                            clipboard = ClipboardData(selectedPaths.toList(), ClipboardMode.CUT)
+                            selectedPaths.clear()
+                        }) { Text("Wytnij") }
+
+                        IconButton(onClick = { showBatchDeleteDialog = true }) {
+                            Icon(Icons.Default.Delete, contentDescription = "Usuń", tint = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                )
+            } else {
+                TopAppBar(
+                    title = {
+                        if (isSearching) {
+                            TextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                placeholder = { Text("Szukaj...") },
+                                singleLine = true,
+                                colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        } else {
+                            androidx.compose.foundation.lazy.LazyRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                items(breadcrumbSegments.size) { index ->
+                                    val (name, fullPath) = breadcrumbSegments[index]
+                                    val isLast = index == breadcrumbSegments.size - 1
+                                    Text(
+                                        text = name,
+                                        style = if (isLast) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+                                        color = if (isLast) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.clickable(!isLast) {
+                                            if (fullPath == rootPath) pathStack.clear()
+                                            else {
+                                                val targetIndex = pathStack.indexOf(fullPath)
+                                                if (targetIndex != -1) {
+                                                    while (pathStack.size > targetIndex + 1) pathStack.removeLast()
+                                                }
                                             }
-                                        }
-                                    }.padding(vertical = 4.dp, horizontal = 2.dp)
-                                )
-                                if (!isLast) {
-                                    Text(text = " > ", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }.padding(vertical = 4.dp, horizontal = 2.dp)
+                                    )
+                                    if (!isLast) {
+                                        Text(text = " > ", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    navigationIcon = {
+                        if (pathStack.isNotEmpty() || isSearching) {
+                            IconButton(onClick = {
+                                if (isSearching) { isSearching = false; searchQuery = "" }
+                                else pathStack.removeLast()
+                            }) { Icon(Icons.Default.ArrowBack, contentDescription = "Wstecz") }
+                        }
+                    },
+                    actions = {
+                        if (isSearching) {
+                            IconButton(onClick = { searchQuery = "" }) { Icon(Icons.Default.Close, contentDescription = "Wyczyść") }
+                        } else {
+                            IconButton(onClick = { isSearching = true }) { Icon(Icons.Default.Search, contentDescription = "Szukaj") }
+                            IconButton(onClick = { newFolderName = ""; showNewFolderDialog = true }) { Icon(Icons.Default.Add, contentDescription = "Nowy folder") }
+                            Box {
+                                IconButton(onClick = { showSortMenu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Sortuj") }
+                                DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
+                                    DropdownMenuItem(text = { Text("Sortuj: Nazwa") }, onClick = { sortType = SortType.NAME; showSortMenu = false })
+                                    DropdownMenuItem(text = { Text("Sortuj: Rozmiar") }, onClick = { sortType = SortType.SIZE; showSortMenu = false })
+                                    DropdownMenuItem(text = { Text("Sortuj: Data") }, onClick = { sortType = SortType.DATE; showSortMenu = false })
                                 }
                             }
                         }
                     }
-                },
-                navigationIcon = {
-                    if (pathStack.isNotEmpty() || isSearching) {
-                        IconButton(onClick = {
-                            if (isSearching) { isSearching = false; searchQuery = "" }
-                            else pathStack.removeLast()
-                        }) { Icon(Icons.Default.ArrowBack, contentDescription = "Wstecz") }
-                    }
-                },
-                actions = {
-                    if (isSearching) {
-                        IconButton(onClick = { searchQuery = "" }) { Icon(Icons.Default.Close, contentDescription = "Wyczyść") }
-                    } else {
-                        IconButton(onClick = { isSearching = true }) { Icon(Icons.Default.Search, contentDescription = "Szukaj") }
-                        IconButton(onClick = { newFolderName = ""; showNewFolderDialog = true }) { Icon(Icons.Default.Add, contentDescription = "Nowy folder") }
-                        Box {
-                            IconButton(onClick = { showSortMenu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Sortuj") }
-                            DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
-                                DropdownMenuItem(text = { Text("Sortuj: Nazwa") }, onClick = { sortType = SortType.NAME; showSortMenu = false })
-                                DropdownMenuItem(text = { Text("Sortuj: Rozmiar") }, onClick = { sortType = SortType.SIZE; showSortMenu = false })
-                                DropdownMenuItem(text = { Text("Sortuj: Data") }, onClick = { sortType = SortType.DATE; showSortMenu = false })
-                            }
-                        }
-                    }
-                }
-            )
+                )
+            }
         },
         floatingActionButton = {
             clipboard?.let { data ->
                 ExtendedFloatingActionButton(
-                    text = { Text(if (data.mode == ClipboardMode.COPY) "Wklej kopię" else "Przenieś tutaj") },
+                    text = {
+                        val countText = if (data.sourcePaths.size > 1) " (${data.sourcePaths.size})" else ""
+                        Text(if (data.mode == ClipboardMode.COPY) "Wklej$countText" else "Przenieś$countText")
+                    },
                     icon = { Icon(Icons.Default.Check, contentDescription = "Wklej") },
                     onClick = {
                         scope.launch {
                             isLoading = true
                             withContext(Dispatchers.IO) {
                                 try {
-                                    val sourceFile = File(data.sourcePath)
-                                    val targetFile = File(currentPath, sourceFile.name)
-                                    if (sourceFile.exists()) {
-                                        if (data.mode == ClipboardMode.COPY) {
-                                            sourceFile.copyRecursively(targetFile, overwrite = true)
-                                            clipboard = null
-                                        } else {
-                                            val moved = sourceFile.renameTo(targetFile)
-                                            if (!moved) {
+                                    for (path in data.sourcePaths) {
+                                        val sourceFile = File(path)
+                                        val targetFile = File(currentPath, sourceFile.name)
+                                        if (sourceFile.exists() && sourceFile.absolutePath != targetFile.absolutePath) {
+                                            if (data.mode == ClipboardMode.COPY) {
                                                 sourceFile.copyRecursively(targetFile, overwrite = true)
-                                                sourceFile.deleteRecursively()
+                                            } else {
+                                                val moved = sourceFile.renameTo(targetFile)
+                                                if (!moved) {
+                                                    sourceFile.copyRecursively(targetFile, overwrite = true)
+                                                    sourceFile.deleteRecursively()
+                                                }
                                             }
-                                            clipboard = null
                                         }
                                     }
+                                    clipboard = null
                                 } catch (e: Exception) { e.printStackTrace() }
                             }
                             refreshTrigger++
@@ -234,7 +281,7 @@ fun MainBrowserScreen(
                 .fillMaxSize()
                 .padding(top = paddingValues.calculateTopPadding(), bottom = paddingValues.calculateBottomPadding())
         ) {
-            if (currentPath == rootPath && !isSearching) {
+            if (currentPath == rootPath && !isSearching && !isSelectionMode) {
                 val (totalBytes, freeBytes) = storageInfo
                 val usedBytes = totalBytes - freeBytes
                 val progress = if (totalBytes > 0) usedBytes.toFloat() / totalBytes.toFloat() else 0f
@@ -253,7 +300,6 @@ fun MainBrowserScreen(
                     }
                 }
             }
-
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 if (isLoading) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -270,22 +316,58 @@ fun MainBrowserScreen(
                         fileItems = fileItems,
                         currentPath = currentPath,
                         repository = repository,
+                        selectedPaths = selectedPaths,
+                        onToggleSelection = { fullPath ->
+                            if (selectedPaths.contains(fullPath)) selectedPaths.remove(fullPath)
+                            else selectedPaths.add(fullPath)
+                        },
                         onRefresh = { refreshTrigger++ },
-                        onClipboardAction = { source, mode -> clipboard = ClipboardData(source, mode) },
+                        onClipboardAction = { source, mode -> clipboard = ClipboardData(listOf(source), mode) },
                         onItemClick = { item ->
-                            if (isSearching) { isSearching = false; searchQuery = "" }
-                            val ext = item.name.substringAfterLast('.', "").lowercase()
-                            if (item.isDirectory) {
-                                val separator = if (currentPath.endsWith("/")) "" else "/"
-                                pathStack.add("$currentPath$separator${item.name}")
-                            } else if (ext == "zip") {
-                                zipItemToUnzip = item
-                            } else if (isTextFile(item.name)) {
-                                textFileToEdit = File("$currentPath/${item.name}")
-                            } else if (isMediaFile(item.name)) {
-                                onVideoClick(item.uri)
+                            val fullPath = "$currentPath/${item.name}"
+                            if (isSelectionMode) {
+                                if (selectedPaths.contains(fullPath)) selectedPaths.remove(fullPath)
+                                else selectedPaths.add(fullPath)
+                            } else {
+                                if (isSearching) { isSearching = false; searchQuery = "" }
+                                val ext = item.name.substringAfterLast('.', "").lowercase()
+                                if (item.isDirectory) {
+                                    val separator = if (currentPath.endsWith("/")) "" else "/"
+                                    pathStack.add("$currentPath$separator${item.name}")
+                                } else if (ext == "zip") {
+                                    zipItemToUnzip = item
+                                } else if (isTextFile(item.name)) {
+                                    textFileToEdit = File(fullPath)
+                                } else if (isMediaFile(item.name)) {
+                                    onVideoClick(item.uri)
+                                }
                             }
                         }
+                    )
+                }
+
+                if (showBatchDeleteDialog) {
+                    AlertDialog(
+                        onDismissRequest = { showBatchDeleteDialog = false },
+                        title = { Text("Usuń zaznaczone") },
+                        text = { Text("Czy na pewno chcesz trwale usunąć zaznaczone elementy (${selectedPaths.size})?") },
+                        confirmButton = {
+                            Button(
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                                onClick = {
+                                    val toDelete = selectedPaths.toList()
+                                    selectedPaths.clear()
+                                    showBatchDeleteDialog = false
+                                    scope.launch {
+                                        isLoading = true
+                                        for (path in toDelete) repository.deleteFile(path)
+                                        refreshTrigger++
+                                        isLoading = false
+                                    }
+                                }
+                            ) { Text("Usuń") }
+                        },
+                        dismissButton = { TextButton(onClick = { showBatchDeleteDialog = false }) { Text("Anuluj") } }
                     )
                 }
 
@@ -318,33 +400,18 @@ fun MainBrowserScreen(
                 }
 
                 textFileToEdit?.let { file ->
-                    TextEditorDialog(
-                        file = file,
-                        onDismiss = { textFileToEdit = null },
-                        onSaved = { refreshTrigger++ }
-                    )
+                    TextEditorDialog(file = file, onDismiss = { textFileToEdit = null }, onSaved = { refreshTrigger++ })
                 }
 
                 if (showNewFolderDialog) {
                     AlertDialog(
                         onDismissRequest = { showNewFolderDialog = false },
                         title = { Text("Nowy folder") },
-                        text = {
-                            TextField(
-                                value = newFolderName,
-                                onValueChange = { newFolderName = it },
-                                placeholder = { Text("Nazwa folderu") },
-                                singleLine = true
-                            )
-                        },
+                        text = { TextField(value = newFolderName, onValueChange = { newFolderName = it }, placeholder = { Text("Nazwa folderu") }, singleLine = true) },
                         confirmButton = {
                             Button(onClick = {
                                 if (newFolderName.isNotBlank()) {
-                                    scope.launch {
-                                        repository.createFolder(currentPath, newFolderName)
-                                        refreshTrigger++
-                                        showNewFolderDialog = false
-                                    }
+                                    scope.launch { repository.createFolder(currentPath, newFolderName); refreshTrigger++; showNewFolderDialog = false }
                                 }
                             }) { Text("Utwórz") }
                         },
@@ -361,6 +428,8 @@ fun FileListView(
     fileItems: List<FileItem>,
     currentPath: String,
     repository: FileRepository,
+    selectedPaths: List<String>,
+    onToggleSelection: (String) -> Unit,
     onRefresh: () -> Unit,
     onClipboardAction: (String, ClipboardMode) -> Unit,
     onItemClick: (FileItem) -> Unit
@@ -371,16 +440,24 @@ fun FileListView(
     var showRenameDialog by remember { mutableStateOf(false) }
     var newNameText by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    val isSelectionMode = selectedPaths.isNotEmpty()
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(modifier = Modifier.fillMaxSize()) {
             items(fileItems) { item ->
+                val fullPath = "$currentPath/${item.name}"
+                val isSelected = selectedPaths.contains(fullPath)
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .background(if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f) else Color.Transparent)
                         .combinedClickable(
                             onClick = { onItemClick(item) },
-                            onLongClick = { selectedItemForMenu = item; newNameText = item.name }
+                            onLongClick = {
+                                if (isSelectionMode) onToggleSelection(fullPath)
+                                else { selectedItemForMenu = item; newNameText = item.name }
+                            }
                         )
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -426,10 +503,13 @@ fun FileListView(
                             Text(text = formatFileSize(item.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
+
+                    if (isSelectionMode) {
+                        Checkbox(checked = isSelected, onCheckedChange = { onToggleSelection(fullPath) })
+                    }
                 }
             }
         }
-
         selectedItemForMenu?.let { item ->
             AlertDialog(
                 onDismissRequest = { selectedItemForMenu = null },
@@ -439,14 +519,15 @@ fun FileListView(
                 dismissButton = {
                     Column {
                         Row {
+                            TextButton(onClick = { onToggleSelection("$currentPath/${item.name}"); selectedItemForMenu = null }) { Text("Zaznacz wiele") }
+                            TextButton(onClick = { itemForProperties = item; selectedItemForMenu = null }) { Text("Właściwości") }
+                        }
+                        Row {
                             TextButton(onClick = { onClipboardAction("$currentPath/${item.name}", ClipboardMode.COPY); selectedItemForMenu = null }) { Text("Kopiuj") }
                             TextButton(onClick = { onClipboardAction("$currentPath/${item.name}", ClipboardMode.CUT); selectedItemForMenu = null }) { Text("Wytnij") }
                         }
                         Row {
                             TextButton(onClick = { showRenameDialog = true }) { Text("Zmień nazwę") }
-                            TextButton(onClick = { itemForProperties = item; selectedItemForMenu = null }) { Text("Właściwości") }
-                        }
-                        Row {
                             TextButton(onClick = { showDeleteDialog = true }) { Text("Usuń", color = MaterialTheme.colorScheme.error) }
                         }
                     }
@@ -489,10 +570,7 @@ fun FileListView(
         }
 
         itemForProperties?.let { item ->
-            FilePropertiesDialog(
-                file = File("$currentPath/${item.name}"),
-                onDismiss = { itemForProperties = null }
-            )
+            FilePropertiesDialog(file = File("$currentPath/${item.name}"), onDismiss = { itemForProperties = null })
         }
     }
 }
@@ -544,7 +622,6 @@ fun searchRecursive(rootDir: File, query: String, coroutineContext: kotlin.corou
     }
     return resultList
 }
-
 @Composable
 fun TextEditorDialog(file: File, onDismiss: () -> Unit, onSaved: () -> Unit) {
     var content by remember { mutableStateOf("Wczytywanie...") }
@@ -584,10 +661,7 @@ fun TextEditorDialog(file: File, onDismiss: () -> Unit, onSaved: () -> Unit) {
                     scope.launch(Dispatchers.IO) {
                         try {
                             file.writeText(content)
-                            withContext(Dispatchers.Main) {
-                                onSaved()
-                                onDismiss()
-                            }
+                            withContext(Dispatchers.Main) { onSaved(); onDismiss() }
                         } catch (e: Exception) { e.printStackTrace() }
                     }
                 }
