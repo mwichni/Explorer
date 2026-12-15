@@ -227,6 +227,7 @@ fun MainBrowserScreen(
         }
     ) { paddingValues ->
         var zipItemToUnzip by remember { mutableStateOf<FileItem?>(null) }
+        var textFileToEdit by remember { mutableStateOf<File?>(null) }
 
         Column(
             modifier = Modifier
@@ -282,7 +283,10 @@ fun MainBrowserScreen(
                                 pathStack.add("$currentPath$separator${item.name}")
                             } else if (ext == "zip") {
                                 zipItemToUnzip = item
+                            }} else if (isTextFile(item.name)) {
+                        textFileToEdit = File("$currentPath/${item.name}")
                             } else if (isMediaFile(item.name)) {
+                            else if (isMediaFile(item.name)) {
                                 onVideoClick(item.uri)
                             }
                         }
@@ -314,6 +318,13 @@ fun MainBrowserScreen(
                             }) { Text("Rozpakuj") }
                         },
                         dismissButton = { TextButton(onClick = { zipItemToUnzip = null }) { Text("Anuluj") } }
+                    )
+                }
+                textFileToEdit?.let { file ->
+                    TextEditorDialog(
+                        file = file,
+                        onDismiss = { textFileToEdit = null },
+                        onSaved = { refreshTrigger++ }
                     )
                 }
 
@@ -362,6 +373,7 @@ fun FileListView(
     var showRenameDialog by remember { mutableStateOf(false) }
     var newNameText by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    var itemForProperties by remember { mutableStateOf<FileItem?>(null) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(modifier = Modifier.fillMaxSize()) {
@@ -435,12 +447,20 @@ fun FileListView(
                         }
                         Row {
                             TextButton(onClick = { showRenameDialog = true }) { Text("Zmień nazwę") }
+                            TextButton(onClick = { itemForProperties = item; selectedItemForMenu = null }) { Text("Właściwości") }
                             TextButton(onClick = { showDeleteDialog = true }) { Text("Usuń", color = MaterialTheme.colorScheme.error) }
                         }
                     }
                 }
             )
         }
+        itemForProperties?.let { item ->
+            FilePropertiesDialog(
+                file = File("$currentPath/${item.name}"),
+                onDismiss = { itemForProperties = null }
+            )
+        }
+
 
         if (showDeleteDialog && selectedItemForMenu != null) {
             AlertDialog(
@@ -520,4 +540,100 @@ fun searchRecursive(rootDir: File, query: String, coroutineContext: kotlin.corou
         }
     }
     return resultList
+}
+// Doklej na sam dół pliku MainBrowserScreen.kt
+
+fun isTextFile(name: String): Boolean {
+    val ext = name.substringAfterLast('.', "").lowercase()
+    return ext in setOf("txt", "md", "json", "xml", "kt", "java", "py", "js", "html", "css", "csv", "log", "ini", "cfg")
+}
+
+@Composable
+fun TextEditorDialog(file: File, onDismiss: () -> Unit, onSaved: () -> Unit) {
+    var content by remember { mutableStateOf("Wczytywanie...") }
+    var isLoaded by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(file) {
+        withContext(Dispatchers.IO) {
+            try {
+                // Ograniczamy podgląd do 200 KB, aby nie zawiesić telefonu przy ogromnych logach
+                content = if (file.length() > 200 * 1024) {
+                    file.readText().take(200 * 1024) + "\n\n... [Plik ucięty - powyżej 200 KB]"
+                } else {
+                    file.readText()
+                }
+                isLoaded = true
+            } catch (e: Exception) {
+                content = "Błąd odczytu pliku: ${e.localizedMessage}"
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(text = file.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        text = {
+            OutlinedTextField(
+                value = content,
+                onValueChange = { if (isLoaded) content = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(300.dp),
+                textStyle = MaterialTheme.typography.bodySmall
+            )
+        },
+        confirmButton = {
+            Button(
+                enabled = isLoaded,
+                onClick = {
+                    scope.launch(Dispatchers.IO) {
+                        try {
+                            file.writeText(content)
+                            withContext(Dispatchers.Main) {
+                                onSaved()
+                                onDismiss()
+                            }
+                        } catch (e: Exception) {
+                            e.printStackTrace()
+                        }
+                    }
+                }
+            ) { Text("Zapisz") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Zamknij") }
+        }
+    )
+}
+
+@Composable
+fun FilePropertiesDialog(file: File, onDismiss: () -> Unit) {
+    val dateFormat = remember { java.text.SimpleDateFormat("dd.MM.yyyy HH:mm:ss", java.util.Locale.getDefault()) }
+    val modifiedDate = remember(file) { dateFormat.format(java.util.Date(file.lastModified())) }
+    val sizeText = remember(file) {
+        if (file.isDirectory) {
+            val count = file.listFiles()?.size ?: 0
+            "Folder ($count elementów)"
+        } else {
+            "${formatFileSize(file.length())} (${file.length()} B)"
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Właściwości") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Nazwa: ${file.name}", style = MaterialTheme.typography.bodyMedium)
+                Text("Ścieżka: ${file.absolutePath}", style = MaterialTheme.typography.bodySmall)
+                Text("Rozmiar: $sizeText", style = MaterialTheme.typography.bodyMedium)
+                Text("Zmodyfikowano: $modifiedDate", style = MaterialTheme.typography.bodyMedium)
+                Text("Uprawnienia: ${if (file.canRead()) "Odczyt " else ""}${if (file.canWrite()) "Zapis" else ""}", style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("OK") }
+        }
+    )
 }
