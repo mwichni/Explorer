@@ -803,8 +803,8 @@ fun FileListView(
     }
 }
 // Bufor RAM na maksymalnie 30 MB miniatur + kolejka maks. 3 jednoczesnych odczytów z dysku
-private val thumbnailCache = android.util.LruCache<String, Bitmap>(30 * 1024 * 1024)
-private val thumbnailSemaphore = kotlinx.coroutines.sync.Semaphore(3)
+private val thumbnailCache = android.util.LruCache<String, Bitmap>(40 * 1024 * 1024)
+private val thumbnailSemaphore = kotlinx.coroutines.sync.Semaphore(4)
 
 @Composable
 fun FileItemThumbnail(
@@ -826,7 +826,6 @@ fun FileItemThumbnail(
                 withContext(Dispatchers.IO) {
                     thumbnailSemaphore.acquire()
                     try {
-                        // Ponownie sprawdzamy cache po wyjściu z kolejki
                         val cached = thumbnailCache.get(cacheKey)
                         if (cached != null) {
                             bitmap = cached
@@ -835,24 +834,37 @@ fun FileItemThumbnail(
 
                         val imgFile = File(fullPath)
                         if (imgFile.exists()) {
-                            val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                            android.graphics.BitmapFactory.decodeFile(imgFile.absolutePath, options)
-
-                            // Docelowy rozmiar miniatury w pikselach (maks. 220px dla kafelka, 96px dla listy)
-                            val targetSize = if (isFullCard) 220 else 96
-                            var sampleSize = 1
-                            while (options.outHeight / sampleSize > targetSize || options.outWidth / sampleSize > targetSize) {
-                                sampleSize *= 2
+                            val targetPx = if (isFullCard) 360 else 140
+                            val decoded: Bitmap? = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                                val source = android.graphics.ImageDecoder.createSource(imgFile)
+                                android.graphics.ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                                    val w = info.size.width
+                                    val h = info.size.height
+                                    if (w > 0 && h > 0) {
+                                        val scale = targetPx.toFloat() / maxOf(w, h).toFloat()
+                                        if (scale < 1f) {
+                                            decoder.setTargetSize(
+                                                (w * scale).toInt().coerceAtLeast(1),
+                                                (h * scale).toInt().coerceAtLeast(1)
+                                            )
+                                        }
+                                    }
+                                    decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                                }
+                            } else {
+                                val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                android.graphics.BitmapFactory.decodeFile(imgFile.absolutePath, options)
+                                var sampleSize = 1
+                                while (options.outHeight / sampleSize > targetPx * 2 || options.outWidth / sampleSize > targetPx * 2) {
+                                    sampleSize *= 2
+                                }
+                                options.inSampleSize = sampleSize
+                                options.inJustDecodeBounds = false
+                                android.graphics.BitmapFactory.decodeFile(imgFile.absolutePath, options)
                             }
 
-                            options.inSampleSize = sampleSize
-                            options.inJustDecodeBounds = false
-                            options.inPreferredConfig = Bitmap.Config.RGB_565 // Połowa mniej pamięci RAM!
-
-                            val decoded = android.graphics.BitmapFactory.decodeFile(imgFile.absolutePath, options)
                             if (decoded != null) {
-                                val byteCount = decoded.byteCount
-                                if (byteCount < 5 * 1024 * 1024) {
+                                if (decoded.byteCount < 4 * 1024 * 1024) {
                                     thumbnailCache.put(cacheKey, decoded)
                                 }
                                 bitmap = decoded
