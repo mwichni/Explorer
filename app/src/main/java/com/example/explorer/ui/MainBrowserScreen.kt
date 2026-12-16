@@ -267,13 +267,8 @@ fun MainBrowserScreen(
                                 IconButton(onClick = { showSortMenu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Więcej") }
                                 DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
                                     DropdownMenuItem(text = { Text("Nowy folder") }, onClick = { newFolderName = ""; showNewFolderDialog = true; showSortMenu = false })
-                                                         DropdownMenuItem(
-                                 text = { Text("Nowy plik") },onClick = {
-                     newFileName = "nowy_plik.txt"
-                     showNewFileDialog = true showSortMenu = false
-                                        }
-                                    )
-                     HorizontalDivider()
+                                    DropdownMenuItem(text = { Text("Nowy plik") }, onClick = { newFileName = "nowy_plik.txt"; showNewFileDialog = true; showSortMenu = false })
+                                    HorizontalDivider()
                                     DropdownMenuItem(text = { Text("Sortuj: Nazwa") }, onClick = { sortType = SortType.NAME; showSortMenu = false })
                                     DropdownMenuItem(text = { Text("Sortuj: Rozmiar") }, onClick = { sortType = SortType.SIZE; showSortMenu = false })
                                     DropdownMenuItem(text = { Text("Sortuj: Data") }, onClick = { sortType = SortType.DATE; showSortMenu = false })
@@ -569,18 +564,12 @@ fun MainBrowserScreen(
                         dismissButton = { TextButton(onClick = { showNewFolderDialog = false }) { Text("Anuluj") } }
                     )
                 }
-                                if (showNewFileDialog) {
+
+                if (showNewFileDialog) {
                     AlertDialog(
                         onDismissRequest = { showNewFileDialog = false },
                         title = { Text("Nowy plik") },
-                        text = {
-                            TextField(
-                                value = newFileName,
-                                onValueChange = { newFileName = it },
-                                placeholder = { Text("Nazwa pliku (np. notatka.txt)") },
-                                singleLine = true
-                            )
-                        },
+                        text = { TextField(value = newFileName, onValueChange = { newFileName = it }, placeholder = { Text("Nazwa pliku (np. notatka.txt)") }, singleLine = true) },
                         confirmButton = {
                             Button(onClick = {
                                 if (newFileName.isNotBlank()) {
@@ -596,9 +585,7 @@ fun MainBrowserScreen(
                                 }
                             }) { Text("Utwórz") }
                         },
-                        dismissButton = {
-                            TextButton(onClick = { showNewFileDialog = false }) { Text("Anuluj") }
-                        }
+                        dismissButton = { TextButton(onClick = { showNewFileDialog = false }) { Text("Anuluj") } }
                     )
                 }
             }
