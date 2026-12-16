@@ -66,6 +66,19 @@ class FileRepository {
             false
         }
     }
+    suspend fun createFile(parentPath: String, fileName: String): Boolean = withContext(Dispatchers.IO) {
+        return@withContext try {
+            val newFile = File(parentPath, fileName.trim())
+            if (!newFile.exists()) {
+                newFile.createNewFile()
+            } else {
+                false
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
 
     suspend fun deleteFile(path: String): Boolean = withContext(Dispatchers.IO) {
         return@withContext try {

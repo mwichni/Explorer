@@ -88,6 +88,8 @@ fun MainBrowserScreen(
     var showSortMenu by rememberSaveable { mutableStateOf(false) }
     var showNewFolderDialog by rememberSaveable { mutableStateOf(false) }
     var newFolderName by rememberSaveable { mutableStateOf("") }
+    var showNewFileDialog by rememberSaveable { mutableStateOf(false) }
+    var newFileName by rememberSaveable { mutableStateOf("") }
 
     val selectedPaths = rememberSaveable(
         saver = listSaver(
@@ -265,7 +267,13 @@ fun MainBrowserScreen(
                                 IconButton(onClick = { showSortMenu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Więcej") }
                                 DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
                                     DropdownMenuItem(text = { Text("Nowy folder") }, onClick = { newFolderName = ""; showNewFolderDialog = true; showSortMenu = false })
-                                    HorizontalDivider()
+                                                         DropdownMenuItem(
+                                 text = { Text("Nowy plik") },onClick = {
+                     newFileName = "nowy_plik.txt"
+                     showNewFileDialog = true showSortMenu = false
+                                        }
+                                    )
+                     HorizontalDivider()
                                     DropdownMenuItem(text = { Text("Sortuj: Nazwa") }, onClick = { sortType = SortType.NAME; showSortMenu = false })
                                     DropdownMenuItem(text = { Text("Sortuj: Rozmiar") }, onClick = { sortType = SortType.SIZE; showSortMenu = false })
                                     DropdownMenuItem(text = { Text("Sortuj: Data") }, onClick = { sortType = SortType.DATE; showSortMenu = false })
@@ -559,6 +567,38 @@ fun MainBrowserScreen(
                             }) { Text("Utwórz") }
                         },
                         dismissButton = { TextButton(onClick = { showNewFolderDialog = false }) { Text("Anuluj") } }
+                    )
+                }
+                                if (showNewFileDialog) {
+                    AlertDialog(
+                        onDismissRequest = { showNewFileDialog = false },
+                        title = { Text("Nowy plik") },
+                        text = {
+                            TextField(
+                                value = newFileName,
+                                onValueChange = { newFileName = it },
+                                placeholder = { Text("Nazwa pliku (np. notatka.txt)") },
+                                singleLine = true
+                            )
+                        },
+                        confirmButton = {
+                            Button(onClick = {
+                                if (newFileName.isNotBlank()) {
+                                    val finalName = if (newFileName.contains(".")) newFileName.trim() else "${newFileName.trim()}.txt"
+                                    scope.launch {
+                                        val created = repository.createFile(currentPath, finalName)
+                                        refreshTrigger++
+                                        showNewFileDialog = false
+                                        if (created && isTextFile(finalName)) {
+                                            textFilePathToEdit = "$currentPath/$finalName"
+                                        }
+                                    }
+                                }
+                            }) { Text("Utwórz") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showNewFileDialog = false }) { Text("Anuluj") }
+                        }
                     )
                 }
             }
