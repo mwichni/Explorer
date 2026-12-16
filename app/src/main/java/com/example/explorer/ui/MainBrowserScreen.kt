@@ -802,6 +802,9 @@ fun FileListView(
         }
     }
 }
+// Bufor RAM na maksymalnie 30 MB miniatur + kolejka maks. 3 jednoczesnych odczytów z dysku
+private val thumbnailCache = android.util.LruCache<String, Bitmap>(30 * 1024 * 1024)
+private val thumbnailSemaphore = kotlinx.coroutines.sync.Semaphore(3)
 
 @Composable
 fun FileItemThumbnail(
@@ -814,19 +817,56 @@ fun FileItemThumbnail(
     val isImage = ext in listOf("jpg", "jpeg", "png", "webp", "gif")
 
     if (isImage) {
-        var bitmap by remember(item.name) { mutableStateOf<Bitmap?>(null) }
-        LaunchedEffect(item.name) {
-            withContext(Dispatchers.IO) {
-                try {
-                    val imgFile = File(currentPath, item.name)
-                    if (imgFile.exists()) {
-                        val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                        android.graphics.BitmapFactory.decodeFile(imgFile.absolutePath, options)
-                        options.inSampleSize = if (isFullCard) 2 else 4
-                        options.inJustDecodeBounds = false
-                        bitmap = android.graphics.BitmapFactory.decodeFile(imgFile.absolutePath, options)
+        val fullPath = "$currentPath/${item.name}"
+        val cacheKey = "${fullPath}_$isFullCard"
+        var bitmap by remember(cacheKey) { mutableStateOf<Bitmap?>(thumbnailCache.get(cacheKey)) }
+
+        LaunchedEffect(cacheKey) {
+            if (bitmap == null) {
+                withContext(Dispatchers.IO) {
+                    thumbnailSemaphore.acquire()
+                    try {
+                        // Ponownie sprawdzamy cache po wyjściu z kolejki
+                        val cached = thumbnailCache.get(cacheKey)
+                        if (cached != null) {
+                            bitmap = cached
+                            return@withContext
+                        }
+
+                        val imgFile = File(fullPath)
+                        if (imgFile.exists()) {
+                            val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            android.graphics.BitmapFactory.decodeFile(imgFile.absolutePath, options)
+
+                            // Docelowy rozmiar miniatury w pikselach (maks. 220px dla kafelka, 96px dla listy)
+                            val targetSize = if (isFullCard) 220 else 96
+                            var sampleSize = 1
+                            while (options.outHeight / sampleSize > targetSize || options.outWidth / sampleSize > targetSize) {
+                                sampleSize *= 2
+                            }
+
+                            options.inSampleSize = sampleSize
+                            options.inJustDecodeBounds = false
+                            options.inPreferredConfig = Bitmap.Config.RGB_565 // Połowa mniej pamięci RAM!
+
+                            val decoded = android.graphics.BitmapFactory.decodeFile(imgFile.absolutePath, options)
+                            if (decoded != null) {
+                                val byteCount = decoded.byteCount
+                                if (byteCount < 5 * 1024 * 1024) {
+                                    thumbnailCache.put(cacheKey, decoded)
+                                }
+                                bitmap = decoded
+                            }
+                        }
+                    } catch (e: OutOfMemoryError) {
+                        thumbnailCache.evictAll()
+                        System.gc()
+                    } catch (e: Exception) {
+                        e.printStackTrace()
+                    } finally {
+                        thumbnailSemaphore.release()
                     }
-                } catch (e: Exception) { e.printStackTrace() }
+                }
             }
         }
 
@@ -850,6 +890,7 @@ fun FileItemThumbnail(
         FileVectorIcon(fileName = item.name, modifier = Modifier.size(iconSize))
     }
 }
+
 
 @Composable
 fun ViewModeIcon(isGridView: Boolean, tint: Color) {
