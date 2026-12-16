@@ -35,6 +35,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -167,7 +168,12 @@ fun MainBrowserScreen(
                         containerColor = MaterialTheme.colorScheme.secondaryContainer,
                         titleContentColor = MaterialTheme.colorScheme.onSecondaryContainer
                     ),
-                    title = { Text("Wybrano: ${selectedPaths.size}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    title = {
+                        Text(
+                            text = "${selectedPaths.size}/${fileItems.size}",
+                            style = MaterialTheme.typography.titleLarge
+                        )
+                    },
                     navigationIcon = {
                         IconButton(onClick = { selectedPaths.clear() }) {
                             Icon(Icons.Default.Close, contentDescription = "Anuluj")
@@ -175,30 +181,23 @@ fun MainBrowserScreen(
                     },
                     actions = {
                         IconButton(onClick = {
-                            if (selectedPaths.size == fileItems.size) selectedPaths.clear()
-                            else {
+                            if (selectedPaths.size == fileItems.size) {
+                                selectedPaths.clear()
+                            } else {
                                 selectedPaths.clear()
                                 selectedPaths.addAll(fileItems.map { "$currentPath/${it.name}" })
                             }
-                        }) { Icon(Icons.Default.CheckCircle, contentDescription = "Wszystko") }
+                        }) {
+                            Icon(Icons.Default.CheckCircle, contentDescription = "Zaznacz wszystko")
+                        }
 
-                        TextButton(onClick = {
-                            clipboard = ClipboardData(selectedPaths.toList(), ClipboardMode.COPY)
+                        IconButton(onClick = {
+                            val allPaths = fileItems.map { "$currentPath/${it.name}" }
+                            val inverted = allPaths.filter { !selectedPaths.contains(it) }
                             selectedPaths.clear()
-                        }) { Text("Kopiuj") }
-
-                        TextButton(onClick = {
-                            clipboard = ClipboardData(selectedPaths.toList(), ClipboardMode.CUT)
-                            selectedPaths.clear()
-                        }) { Text("Wytnij") }
-
-                        TextButton(onClick = {
-                            newZipName = if (selectedPaths.size == 1) File(selectedPaths.first()).nameWithoutExtension + ".zip" else "Archiwum.zip"
-                            showZipDialog = true
-                        }) { Text("ZIP") }
-
-                        IconButton(onClick = { showBatchDeleteDialog = true }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Usuń", tint = MaterialTheme.colorScheme.error)
+                            selectedPaths.addAll(inverted)
+                        }) {
+                            InvertSelectionIcon(tint = MaterialTheme.colorScheme.onSecondaryContainer)
                         }
                     }
                 )
@@ -258,7 +257,6 @@ fun MainBrowserScreen(
                         } else {
                             IconButton(onClick = { isSearching = true }) { Icon(Icons.Default.Search, contentDescription = "Szukaj") }
                             
-                            // Przełącznik widoku: Lista <-> Kafelki
                             IconButton(onClick = { isGridView = !isGridView }) {
                                 ViewModeIcon(isGridView = isGridView, tint = MaterialTheme.colorScheme.onSurface)
                             }
@@ -276,6 +274,58 @@ fun MainBrowserScreen(
                         }
                     }
                 )
+            }
+        },
+        bottomBar = {
+            if (isSelectionMode) {
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    tonalElevation = 8.dp
+                ) {
+                    NavigationBarItem(
+                        selected = false,
+                        onClick = {
+                            clipboard = ClipboardData(selectedPaths.toList(), ClipboardMode.COPY)
+                            selectedPaths.clear()
+                        },
+                        icon = { CopyVectorIcon(tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                        label = { Text("Kopiuj") }
+                    )
+                    NavigationBarItem(
+                        selected = false,
+                        onClick = {
+                            clipboard = ClipboardData(selectedPaths.toList(), ClipboardMode.CUT)
+                            selectedPaths.clear()
+                        },
+                        icon = { CutVectorIcon(tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                        label = { Text("Wytnij") }
+                    )
+                    NavigationBarItem(
+                        selected = false,
+                        onClick = {
+                            newZipName = if (selectedPaths.size == 1) {
+                                File(selectedPaths.first()).nameWithoutExtension + ".zip"
+                            } else {
+                                "Archiwum.zip"
+                            }
+                            showZipDialog = true
+                        },
+                        icon = { ZipVectorIcon(tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                        label = { Text("ZIP") }
+                    )
+                    NavigationBarItem(
+                        selected = false,
+                        onClick = { showBatchDeleteDialog = true },
+                        icon = {
+                            Icon(
+                                Icons.Default.Delete,
+                                contentDescription = "Usuń",
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        },
+                        label = { Text("Usuń", color = MaterialTheme.colorScheme.error) }
+                    )
+                }
             }
         },
         floatingActionButton = {
@@ -540,7 +590,6 @@ fun FileListView(
 
     Box(modifier = Modifier.fillMaxSize()) {
         if (isGridView) {
-            // WIDOK KAFELKÓW (SIATKA 3 KOLUMNY)
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 110.dp),
                 contentPadding = PaddingValues(8.dp),
@@ -591,7 +640,6 @@ fun FileListView(
                 }
             }
         } else {
-            // WIDOK LISTY (JAK NA ZRZUCIE: IKONA + NAZWA/ILOŚĆ + DATA + CHECKBOX)
             LazyColumn(modifier = Modifier.fillMaxSize()) {
                 items(fileItems) { item ->
                     val fullPath = "$currentPath/${item.name}"
@@ -599,11 +647,7 @@ fun FileListView(
                     val dateText = remember(item.lastModified) {
                         if (item.lastModified > 0L) dateFormat.format(Date(item.lastModified)) else ""
                     }
-                    val subtitleText = if (item.isDirectory) {
-                        "${item.childCount} elem."
-                    } else {
-                        formatFileSize(item.size)
-                    }
+                    val subtitleText = if (item.isDirectory) "${item.childCount} elem." else formatFileSize(item.size)
 
                     Row(
                         modifier = Modifier
@@ -630,26 +674,15 @@ fun FileListView(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text(
-                                    text = subtitleText,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Text(text = subtitleText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 if (dateText.isNotEmpty()) {
-                                    Text(
-                                        text = dateText,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    Text(text = dateText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
 
                         Spacer(modifier = Modifier.width(4.dp))
-                        Checkbox(
-                            checked = isSelected,
-                            onCheckedChange = { onToggleSelection(fullPath) }
-                        )
+                        Checkbox(checked = isSelected, onCheckedChange = { onToggleSelection(fullPath) })
                     }
                 }
             }
@@ -773,13 +806,11 @@ fun ViewModeIcon(isGridView: Boolean, tint: Color) {
         val w = size.width
         val h = size.height
         if (isGridView) {
-            // Ikona listy (3 poziome paski)
             val barH = h * 0.18f
             drawRoundRect(tint, Offset(0f, h * 0.12f), Size(w, barH), CornerRadius(4f, 4f))
             drawRoundRect(tint, Offset(0f, h * 0.41f), Size(w, barH), CornerRadius(4f, 4f))
             drawRoundRect(tint, Offset(0f, h * 0.70f), Size(w, barH), CornerRadius(4f, 4f))
         } else {
-            // Ikona kafelków (siatka 2x2)
             val boxSize = w * 0.42f
             val gap = w * 0.16f
             drawRoundRect(tint, Offset(0f, 0f), Size(boxSize, boxSize), CornerRadius(4f, 4f))
@@ -787,6 +818,48 @@ fun ViewModeIcon(isGridView: Boolean, tint: Color) {
             drawRoundRect(tint, Offset(0f, boxSize + gap), Size(boxSize, boxSize), CornerRadius(4f, 4f))
             drawRoundRect(tint, Offset(boxSize + gap, boxSize + gap), Size(boxSize, boxSize), CornerRadius(4f, 4f))
         }
+    }
+}
+
+@Composable
+fun InvertSelectionIcon(tint: Color) {
+    Canvas(modifier = Modifier.size(22.dp)) {
+        val w = size.width
+        val h = size.height
+        drawRect(tint, Offset(w * 0.15f, h * 0.15f), Size(w * 0.70f, h * 0.70f), style = Stroke(width = 3.5f))
+        drawRect(tint, Offset(w * 0.32f, h * 0.32f), Size(w * 0.36f, h * 0.36f))
+    }
+}
+
+@Composable
+fun CopyVectorIcon(tint: Color) {
+    Canvas(modifier = Modifier.size(22.dp)) {
+        val w = size.width
+        val h = size.height
+        drawRect(tint, Offset(w * 0.15f, h * 0.12f), Size(w * 0.52f, h * 0.62f), style = Stroke(width = 3.5f))
+        drawRect(tint, Offset(w * 0.33f, h * 0.26f), Size(w * 0.52f, h * 0.62f), style = Stroke(width = 3.5f))
+    }
+}
+
+@Composable
+fun CutVectorIcon(tint: Color) {
+    Canvas(modifier = Modifier.size(22.dp)) {
+        val w = size.width
+        val h = size.height
+        drawLine(tint, Offset(w * 0.2f, h * 0.2f), Offset(w * 0.8f, h * 0.8f), strokeWidth = 4f)
+        drawLine(tint, Offset(w * 0.8f, h * 0.2f), Offset(w * 0.2f, h * 0.8f), strokeWidth = 4f)
+        drawCircle(tint, radius = w * 0.12f, center = Offset(w * 0.25f, h * 0.75f))
+        drawCircle(tint, radius = w * 0.12f, center = Offset(w * 0.75f, h * 0.75f))
+    }
+}
+
+@Composable
+fun ZipVectorIcon(tint: Color) {
+    Canvas(modifier = Modifier.size(22.dp)) {
+        val w = size.width
+        val h = size.height
+        drawRoundRect(tint, Offset(w * 0.18f, h * 0.12f), Size(w * 0.64f, h * 0.76f), CornerRadius(4f, 4f), style = Stroke(width = 3.5f))
+        drawLine(tint, Offset(w * 0.5f, h * 0.15f), Offset(w * 0.5f, h * 0.85f), strokeWidth = 4f)
     }
 }
 
