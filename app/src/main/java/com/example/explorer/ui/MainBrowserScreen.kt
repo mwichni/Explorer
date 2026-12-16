@@ -36,6 +36,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -627,6 +628,7 @@ fun FileListView(
                 items(fileItems) { item ->
                     val fullPath = "$currentPath/${item.name}"
                     val isSelected = selectedPaths.contains(fullPath)
+                    val isImage = item.name.substringAfterLast('.', "").lowercase() in listOf("jpg", "jpeg", "png", "webp", "gif")
 
                     Card(
                         colors = CardDefaults.cardColors(
@@ -641,27 +643,39 @@ fun FileListView(
                                 onLongClick = { selectedItemNameForMenu = item.name; newNameText = item.name }
                             )
                     ) {
-                        Box(modifier = Modifier.fillMaxWidth().padding(8.dp)) {
+                        Box(modifier = Modifier.fillMaxWidth()) {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.fillMaxWidth().padding(top = 12.dp)
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                FileItemThumbnail(item = item, currentPath = currentPath, iconSize = 48.dp)
-                                Spacer(modifier = Modifier.height(8.dp))
+                                if (isImage) {
+                                    FileItemThumbnail(item = item, currentPath = currentPath, iconSize = 105.dp, isFullCard = true)
+                                } else {
+                                    Spacer(modifier = Modifier.height(16.dp))
+                                    FileItemThumbnail(item = item, currentPath = currentPath, iconSize = 52.dp)
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
                                 Text(
                                     text = item.name,
                                     style = MaterialTheme.typography.bodySmall,
                                     textAlign = TextAlign.Center,
-                                    maxLines = 2,
+                                    maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.height(34.dp)
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)
                                 )
                             }
-                            Checkbox(
-                                checked = isSelected,
-                                onCheckedChange = { onToggleSelection(fullPath) },
-                                modifier = Modifier.align(Alignment.TopEnd).size(24.dp)
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(4.dp)
+                                    .background(Color.Black.copy(alpha = 0.45f), shape = CircleShape)
+                            ) {
+                                Checkbox(
+                                    checked = isSelected,
+                                    onCheckedChange = { onToggleSelection(fullPath) },
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -790,7 +804,12 @@ fun FileListView(
 }
 
 @Composable
-fun FileItemThumbnail(item: FileItem, currentPath: String, iconSize: androidx.compose.ui.unit.Dp) {
+fun FileItemThumbnail(
+    item: FileItem,
+    currentPath: String,
+    iconSize: androidx.compose.ui.unit.Dp,
+    isFullCard: Boolean = false
+) {
     val ext = item.name.substringAfterLast('.', "").lowercase()
     val isImage = ext in listOf("jpg", "jpeg", "png", "webp", "gif")
 
@@ -803,7 +822,7 @@ fun FileItemThumbnail(item: FileItem, currentPath: String, iconSize: androidx.co
                     if (imgFile.exists()) {
                         val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
                         android.graphics.BitmapFactory.decodeFile(imgFile.absolutePath, options)
-                        options.inSampleSize = 4
+                        options.inSampleSize = if (isFullCard) 2 else 4
                         options.inJustDecodeBounds = false
                         bitmap = android.graphics.BitmapFactory.decodeFile(imgFile.absolutePath, options)
                     }
@@ -815,7 +834,12 @@ fun FileItemThumbnail(item: FileItem, currentPath: String, iconSize: androidx.co
             Image(
                 bitmap = bitmap!!.asImageBitmap(),
                 contentDescription = null,
-                modifier = Modifier.size(iconSize).clip(RoundedCornerShape(6.dp))
+                contentScale = ContentScale.Crop,
+                modifier = if (isFullCard) {
+                    Modifier.fillMaxWidth().height(105.dp)
+                } else {
+                    Modifier.size(iconSize).clip(RoundedCornerShape(6.dp))
+                }
             )
         } else {
             FileVectorIcon(fileName = item.name, modifier = Modifier.size(iconSize))
