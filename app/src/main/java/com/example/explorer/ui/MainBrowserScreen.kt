@@ -4,8 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
-import android.webkit.MimeTypeMap
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -13,9 +13,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -25,9 +29,14 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -40,6 +49,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 data class ClipboardData(val sourcePaths: List<String>, val mode: ClipboardMode)
 enum class ClipboardMode { COPY, CUT }
@@ -70,6 +82,7 @@ fun MainBrowserScreen(
     var isSearching by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
 
+    var isGridView by rememberSaveable { mutableStateOf(false) }
     var sortType by rememberSaveable { mutableStateOf(SortType.NAME) }
     var showSortMenu by rememberSaveable { mutableStateOf(false) }
     var showNewFolderDialog by rememberSaveable { mutableStateOf(false) }
@@ -244,10 +257,17 @@ fun MainBrowserScreen(
                             IconButton(onClick = { searchQuery = "" }) { Icon(Icons.Default.Close, contentDescription = "Wyczyść") }
                         } else {
                             IconButton(onClick = { isSearching = true }) { Icon(Icons.Default.Search, contentDescription = "Szukaj") }
-                            IconButton(onClick = { newFolderName = ""; showNewFolderDialog = true }) { Icon(Icons.Default.Add, contentDescription = "Nowy folder") }
+                            
+                            // Przełącznik widoku: Lista <-> Kafelki
+                            IconButton(onClick = { isGridView = !isGridView }) {
+                                ViewModeIcon(isGridView = isGridView, tint = MaterialTheme.colorScheme.onSurface)
+                            }
+
                             Box {
-                                IconButton(onClick = { showSortMenu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Sortuj") }
+                                IconButton(onClick = { showSortMenu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Więcej") }
                                 DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
+                                    DropdownMenuItem(text = { Text("Nowy folder") }, onClick = { newFolderName = ""; showNewFolderDialog = true; showSortMenu = false })
+                                    HorizontalDivider()
                                     DropdownMenuItem(text = { Text("Sortuj: Nazwa") }, onClick = { sortType = SortType.NAME; showSortMenu = false })
                                     DropdownMenuItem(text = { Text("Sortuj: Rozmiar") }, onClick = { sortType = SortType.SIZE; showSortMenu = false })
                                     DropdownMenuItem(text = { Text("Sortuj: Data") }, onClick = { sortType = SortType.DATE; showSortMenu = false })
@@ -343,6 +363,7 @@ fun MainBrowserScreen(
                     FileListView(
                         fileItems = fileItems,
                         currentPath = currentPath,
+                        isGridView = isGridView,
                         repository = repository,
                         selectedPaths = selectedPaths,
                         onToggleSelection = { fullPath ->
@@ -360,25 +381,20 @@ fun MainBrowserScreen(
                         onUnzipSingle = { item -> zipFileNameToUnzip = item.name },
                         onItemClick = { item ->
                             val fullPath = "$currentPath/${item.name}"
-                            if (isSelectionMode) {
-                                if (selectedPaths.contains(fullPath)) selectedPaths.remove(fullPath)
-                                else selectedPaths.add(fullPath)
-                            } else {
-                                if (isSearching) { isSearching = false; searchQuery = "" }
-                                val ext = item.name.substringAfterLast('.', "").lowercase()
-                                if (item.isDirectory) {
-                                    selectedPaths.clear()
-                                    val separator = if (currentPath.endsWith("/")) "" else "/"
-                                    pathStack.add("$currentPath$separator${item.name}")
-                                } else if (ext == "zip") {
-                                    zipFileNameToUnzip = item.name
-                                } else if (ext == "pdf") {
-                                    pdfFilePathToView = fullPath
-                                } else if (isTextFile(item.name)) {
-                                    textFilePathToEdit = fullPath
-                                } else if (isMediaFile(item.name)) {
-                                    onVideoClick(item.uri)
-                                }
+                            if (isSearching) { isSearching = false; searchQuery = "" }
+                            val ext = item.name.substringAfterLast('.', "").lowercase()
+                            if (item.isDirectory) {
+                                selectedPaths.clear()
+                                val separator = if (currentPath.endsWith("/")) "" else "/"
+                                pathStack.add("$currentPath$separator${item.name}")
+                            } else if (ext == "zip") {
+                                zipFileNameToUnzip = item.name
+                            } else if (ext == "pdf") {
+                                pdfFilePathToView = fullPath
+                            } else if (isTextFile(item.name)) {
+                                textFilePathToEdit = fullPath
+                            } else if (isMediaFile(item.name)) {
+                                onVideoClick(item.uri)
                             }
                         }
                     )
@@ -504,6 +520,7 @@ fun MainBrowserScreen(
 fun FileListView(
     fileItems: List<FileItem>,
     currentPath: String,
+    isGridView: Boolean,
     repository: FileRepository,
     selectedPaths: List<String>,
     onToggleSelection: (String) -> Unit,
@@ -519,78 +536,124 @@ fun FileListView(
     var showRenameDialog by rememberSaveable { mutableStateOf(false) }
     var newNameText by rememberSaveable { mutableStateOf("") }
     val scope = rememberCoroutineScope()
-    val isSelectionMode = selectedPaths.isNotEmpty()
+    val dateFormat = remember { SimpleDateFormat("d MMM yyyy", Locale.getDefault()) }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        LazyColumn(modifier = Modifier.fillMaxSize()) {
-            items(fileItems) { item ->
-                val fullPath = "$currentPath/${item.name}"
-                val isSelected = selectedPaths.contains(fullPath)
+        if (isGridView) {
+            // WIDOK KAFELKÓW (SIATKA 3 KOLUMNY)
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 110.dp),
+                contentPadding = PaddingValues(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                items(fileItems) { item ->
+                    val fullPath = "$currentPath/${item.name}"
+                    val isSelected = selectedPaths.contains(fullPath)
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f) else Color.Transparent)
-                        .combinedClickable(
-                            onClick = { onItemClick(item) },
-                            onLongClick = {
-                                if (isSelectionMode) onToggleSelection(fullPath)
-                                else { selectedItemNameForMenu = item.name; newNameText = item.name }
-                            }
-                        )
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val ext = item.name.substringAfterLast('.', "").lowercase()
-                    val isImage = ext in listOf("jpg", "jpeg", "png", "webp", "gif")
-
-                    if (isImage) {
-                        var bitmap by remember(item.name) { mutableStateOf<Bitmap?>(null) }
-                        LaunchedEffect(item.name) {
-                            withContext(Dispatchers.IO) {
-                                try {
-                                    val imgFile = File(currentPath, item.name)
-                                    if (imgFile.exists()) {
-                                        val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                                        android.graphics.BitmapFactory.decodeFile(imgFile.absolutePath, options)
-                                        options.inSampleSize = 4
-                                        options.inJustDecodeBounds = false
-                                        bitmap = android.graphics.BitmapFactory.decodeFile(imgFile.absolutePath, options)
-                                    }
-                                } catch (e: Exception) { e.printStackTrace() }
-                            }
-                        }
-
-                        if (bitmap != null) {
-                            Image(
-                                bitmap = bitmap!!.asImageBitmap(),
-                                contentDescription = null,
-                                modifier = Modifier.size(36.dp).background(Color.Transparent, shape = CircleShape)
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .combinedClickable(
+                                onClick = { onItemClick(item) },
+                                onLongClick = { selectedItemNameForMenu = item.name; newNameText = item.name }
                             )
-                        } else {
-                            FileVectorIcon(fileName = item.name, modifier = Modifier.size(36.dp))
+                    ) {
+                        Box(modifier = Modifier.fillMaxWidth().padding(8.dp)) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.fillMaxWidth().padding(top = 12.dp)
+                            ) {
+                                FileItemThumbnail(item = item, currentPath = currentPath, iconSize = 48.dp)
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = item.name,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.height(34.dp)
+                                )
+                            }
+                            Checkbox(
+                                checked = isSelected,
+                                onCheckedChange = { onToggleSelection(fullPath) },
+                                modifier = Modifier.align(Alignment.TopEnd).size(24.dp)
+                            )
                         }
-                    } else if (item.isDirectory) {
-                        FolderVectorIcon(modifier = Modifier.size(36.dp))
+                    }
+                }
+            }
+        } else {
+            // WIDOK LISTY (JAK NA ZRZUCIE: IKONA + NAZWA/ILOŚĆ + DATA + CHECKBOX)
+            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                items(fileItems) { item ->
+                    val fullPath = "$currentPath/${item.name}"
+                    val isSelected = selectedPaths.contains(fullPath)
+                    val dateText = remember(item.lastModified) {
+                        if (item.lastModified > 0L) dateFormat.format(Date(item.lastModified)) else ""
+                    }
+                    val subtitleText = if (item.isDirectory) {
+                        "${item.childCount} elem."
                     } else {
-                        FileVectorIcon(fileName = item.name, modifier = Modifier.size(36.dp))
+                        formatFileSize(item.size)
                     }
 
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(text = item.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (!item.isDirectory && item.size > 0L) {
-                            Text(text = formatFileSize(item.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f) else Color.Transparent)
+                            .combinedClickable(
+                                onClick = { onItemClick(item) },
+                                onLongClick = { selectedItemNameForMenu = item.name; newNameText = item.name }
+                            )
+                            .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FileItemThumbnail(item = item, currentPath = currentPath, iconSize = 38.dp)
+
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = item.name,
+                                style = MaterialTheme.typography.bodyLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = subtitleText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (dateText.isNotEmpty()) {
+                                    Text(
+                                        text = dateText,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                         }
-                    }
 
-                    if (isSelectionMode) {
-                        Checkbox(checked = isSelected, onCheckedChange = { onToggleSelection(fullPath) })
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Checkbox(
+                            checked = isSelected,
+                            onCheckedChange = { onToggleSelection(fullPath) }
+                        )
                     }
                 }
             }
         }
-
         selectedItemNameForMenu?.let { itemName ->
             val fullPath = "$currentPath/$itemName"
             val fileObj = File(fullPath)
@@ -605,7 +668,6 @@ fun FileListView(
                             .fillMaxWidth()
                             .verticalScroll(rememberScrollState())
                     ) {
-                        MenuOptionItem(text = "Zaznacz wiele") { onToggleSelection(fullPath); selectedItemNameForMenu = null }
                         MenuOptionItem(text = "Kopiuj") { onClipboardAction(fullPath, ClipboardMode.COPY); selectedItemNameForMenu = null }
                         MenuOptionItem(text = "Wytnij") { onClipboardAction(fullPath, ClipboardMode.CUT); selectedItemNameForMenu = null }
                         if (isZip && !fileObj.isDirectory) {
@@ -663,6 +725,67 @@ fun FileListView(
 
         itemNameForProperties?.let { propName ->
             FilePropertiesDialog(file = File("$currentPath/$propName"), onDismiss = { itemNameForProperties = null })
+        }
+    }
+}
+
+@Composable
+fun FileItemThumbnail(item: FileItem, currentPath: String, iconSize: androidx.compose.ui.unit.Dp) {
+    val ext = item.name.substringAfterLast('.', "").lowercase()
+    val isImage = ext in listOf("jpg", "jpeg", "png", "webp", "gif")
+
+    if (isImage) {
+        var bitmap by remember(item.name) { mutableStateOf<Bitmap?>(null) }
+        LaunchedEffect(item.name) {
+            withContext(Dispatchers.IO) {
+                try {
+                    val imgFile = File(currentPath, item.name)
+                    if (imgFile.exists()) {
+                        val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        android.graphics.BitmapFactory.decodeFile(imgFile.absolutePath, options)
+                        options.inSampleSize = 4
+                        options.inJustDecodeBounds = false
+                        bitmap = android.graphics.BitmapFactory.decodeFile(imgFile.absolutePath, options)
+                    }
+                } catch (e: Exception) { e.printStackTrace() }
+            }
+        }
+
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap!!.asImageBitmap(),
+                contentDescription = null,
+                modifier = Modifier.size(iconSize).clip(RoundedCornerShape(6.dp))
+            )
+        } else {
+            FileVectorIcon(fileName = item.name, modifier = Modifier.size(iconSize))
+        }
+    } else if (item.isDirectory) {
+        FolderVectorIcon(modifier = Modifier.size(iconSize))
+    } else {
+        FileVectorIcon(fileName = item.name, modifier = Modifier.size(iconSize))
+    }
+}
+
+@Composable
+fun ViewModeIcon(isGridView: Boolean, tint: Color) {
+    Canvas(modifier = Modifier.size(22.dp)) {
+        val w = size.width
+        val h = size.height
+        if (isGridView) {
+            // Ikona listy (3 poziome paski)
+            val barH = h * 0.18f
+            drawRoundRect(tint, Offset(0f, h * 0.12f), Size(w, barH), CornerRadius(4f, 4f))
+            drawRoundRect(tint, Offset(0f, h * 0.41f), Size(w, barH), CornerRadius(4f, 4f))
+            drawRoundRect(tint, Offset(0f, h * 0.70f), Size(w, barH), CornerRadius(4f, 4f))
+        } else {
+            // Ikona kafelków (siatka 2x2)
+            val boxSize = w * 0.42f
+            val gap = w * 0.16f
+            drawRoundRect(tint, Offset(0f, 0f), Size(boxSize, boxSize), CornerRadius(4f, 4f))
+            drawRoundRect(tint, Offset(boxSize + gap, 0f), Size(boxSize, boxSize), CornerRadius(4f, 4f))
+            drawRoundRect(tint, Offset(0f, boxSize + gap), Size(boxSize, boxSize), CornerRadius(4f, 4f))
+            drawRoundRect(tint, Offset(boxSize + gap, boxSize + gap), Size(boxSize, boxSize), CornerRadius(4f, 4f))
         }
     }
 }
@@ -781,8 +904,8 @@ fun TextEditorDialog(file: File, onDismiss: () -> Unit, onSaved: () -> Unit) {
 
 @Composable
 fun FilePropertiesDialog(file: File, onDismiss: () -> Unit) {
-    val dateFormat = remember { java.text.SimpleDateFormat("dd.MM.yyyy HH:mm:ss", java.util.Locale.getDefault()) }
-    val modifiedDate = remember(file) { dateFormat.format(java.util.Date(file.lastModified())) }
+    val dateFormat = remember { SimpleDateFormat("dd.MM.yyyy HH:mm:ss", Locale.getDefault()) }
+    val modifiedDate = remember(file) { dateFormat.format(Date(file.lastModified())) }
     val sizeText = remember(file) {
         if (file.isDirectory) {
             val count = file.listFiles()?.size ?: 0
@@ -810,6 +933,7 @@ fun FilePropertiesDialog(file: File, onDismiss: () -> Unit) {
         confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } }
     )
 }
+
 @Composable
 fun PdfViewerDialog(file: File, onDismiss: () -> Unit) {
     var currentPageIndex by rememberSaveable(file.absolutePath) { mutableStateOf(0) }

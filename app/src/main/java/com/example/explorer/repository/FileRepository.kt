@@ -40,6 +40,7 @@ class FileRepository {
                             isDirectory = file.isDirectory,
                             size = if (!file.isDirectory) file.length() else 0L,
                             lastModified = file.lastModified() // Pobieramy datę z dysku
+                      childCount = if (file.isDirectory) (file.listFiles()?.count { !it.name.startsWith(".") } ?:
                         )
                     )
                 }

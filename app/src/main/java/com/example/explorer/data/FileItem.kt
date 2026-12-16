@@ -7,5 +7,6 @@ data class FileItem(
     val uri: Uri,
     val isDirectory: Boolean,
     val size: Long = 0L,
-    val lastModified: Long = 0L // Nowe pole na datę modyfikacji
+    val lastModified: Long = 0L,
+    val childCount: Int = 0
 )
