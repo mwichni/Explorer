@@ -33,14 +33,14 @@ class FileRepository {
                 for (file in files) {
                     if (file.name.startsWith(".")) continue
 
-                    fileList.add(
+                                        fileList.add(
                         FileItem(
                             name = file.name,
                             uri = Uri.fromFile(file), 
                             isDirectory = file.isDirectory,
                             size = if (!file.isDirectory) file.length() else 0L,
-                            lastModified = file.lastModified() // Pobieramy datę z dysku
-                      childCount = if (file.isDirectory) (file.listFiles()?.count { !it.name.startsWith(".") } ?:
+                            lastModified = file.lastModified(),
+                            childCount = if (file.isDirectory) (file.listFiles()?.count { !it.name.startsWith(".") } ?: 0) else 0
                         )
                     )
                 }
