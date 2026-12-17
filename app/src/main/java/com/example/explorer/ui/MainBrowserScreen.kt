@@ -103,8 +103,6 @@ fun MainBrowserScreen(
     var showZipDialog by rememberSaveable { mutableStateOf(false) }
     var newZipName by rememberSaveable { mutableStateOf("") }
 
-    val storageInfo = remember(refreshTrigger) { repository.getStorageInfo() }
-
     LaunchedEffect(currentPath, searchQuery, refreshTrigger) {
         isLoading = true
         errorMessage = null
@@ -382,26 +380,6 @@ fun MainBrowserScreen(
                 .fillMaxSize()
                 .padding(top = paddingValues.calculateTopPadding(), bottom = paddingValues.calculateBottomPadding())
         ) {
-            if (currentPath == rootPath && !isSearching && !isSelectionMode) {
-                val (totalBytes, freeBytes) = storageInfo
-                val usedBytes = totalBytes - freeBytes
-                val progress = if (totalBytes > 0) usedBytes.toFloat() / totalBytes.toFloat() else 0f
-
-                Card(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Pamięć urządzenia", style = MaterialTheme.typography.labelLarge)
-                            Text("${formatFileSize(usedBytes)} / ${formatFileSize(totalBytes)}", style = MaterialTheme.typography.labelMedium)
-                        }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(8.dp))
-                    }
-                }
-            }
-
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 if (isLoading) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -802,7 +780,6 @@ fun FileListView(
         }
     }
 }
-// Bufor RAM na maksymalnie 30 MB miniatur + kolejka maks. 3 jednoczesnych odczytów z dysku
 private val thumbnailCache = android.util.LruCache<String, Bitmap>(40 * 1024 * 1024)
 private val thumbnailSemaphore = kotlinx.coroutines.sync.Semaphore(4)
 
@@ -902,7 +879,6 @@ fun FileItemThumbnail(
         FileVectorIcon(fileName = item.name, modifier = Modifier.size(iconSize))
     }
 }
-
 
 @Composable
 fun ViewModeIcon(isGridView: Boolean, tint: Color) {

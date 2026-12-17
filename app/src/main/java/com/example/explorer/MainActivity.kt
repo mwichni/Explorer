@@ -1,98 +1,200 @@
 package com.example.explorer
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.example.explorer.repository.FileRepository
 import com.example.explorer.ui.MainBrowserScreen
+import com.example.explorer.ui.NetworkTransferScreen
 import com.example.explorer.ui.VideoPlayerScreen
-import com.example.explorer.network.LocalHttpServer
-import com.example.explorer.network.getWifiIpAddress
+import com.example.explorer.ui.theme.ExplorerTheme
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
-    private val repository = FileRepository()
-    // Inicjalizacja serwera HTTP w cyklu życia aktywności
-    private val httpServer = LocalHttpServer()
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val repository = FileRepository(applicationContext)
+        val rootPath = Environment.getExternalStorageDirectory().absolutePath
+
         setContent {
-            // 1. Pobieramy aktualny stan motywu z systemu Android (działa dynamicznie w czasie rzeczywistym)
-            val isDarkTheme = androidx.compose.foundation.isSystemInDarkTheme()
-        
-            // 2. Dobieramy odpowiednią paletę Material 3
-            val colorScheme = if (isDarkTheme) {
-                androidx.compose.material3.darkColorScheme()
-            } else {
-                androidx.compose.material3.lightColorScheme()
-            }
-            MaterialTheme(colorScheme = colorScheme) {
+            ExplorerTheme {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    AppNavigation(repository, httpServer)
+                    PermissionWrapper(
+                        rootPath = rootPath,
+                        repository = repository
+                    )
                 }
             }
         }
     }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        httpServer.stop() // Bezpieczne zatrzymanie serwera przy zamykaniu apki
-    }
 }
 
 @Composable
-fun AppNavigation(repository: FileRepository, httpServer: LocalHttpServer) {
+fun PermissionWrapper(
+    rootPath: String,
+    repository: FileRepository
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    
-    var hasFullAccess by remember { 
-        mutableStateOf(Environment.isExternalStorageManager()) 
+
+    fun checkStoragePermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Environment.isExternalStorageManager()
+        } else {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.READ_EXTERNAL_STORAGE
+            ) == PackageManager.PERMISSION_GRANTED
+        }
     }
-    var activeVideoUri by remember { mutableStateOf<Uri?>(null) }
-    
-    // Stan wybranej zakładki w menu dolnym (0 = Lokalne, 1 = Sieć)
-    var selectedTab by remember { mutableStateOf(0) }
+
+    var hasPermission by remember { mutableStateOf(checkStoragePermission()) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                hasFullAccess = Environment.isExternalStorageManager()
+                hasPermission = checkStoragePermission()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-        }
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    if (activeVideoUri != null) {
+    val legacyPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
+        hasPermission = permissions.values.all { it }
+    }
+
+    if (hasPermission) {
+        AppNavigation(rootPath = rootPath, repository = repository)
+    } else {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = "Wymagany dostęp do plików",
+                style = MaterialTheme.typography.headlineSmall
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = "Aby przeglądać, kopiować i udostępniać pliki, przyznaj aplikacji pełny dostęp do pamięci urządzenia.",
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Spacer(modifier = Modifier.height(24.dp))
+            Button(
+                onClick = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        try {
+                            val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                                data = Uri.parse("package:${context.packageName}")
+                            }
+                            context.startActivity(intent)
+                        } catch (e: Exception) {
+                            val intent = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+                            context.startActivity(intent)
+                        }
+                    } else {
+                        legacyPermissionLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.READ_EXTERNAL_STORAGE,
+                                Manifest.permission.WRITE_EXTERNAL_STORAGE
+                            )
+                        )
+                    }
+                }
+            ) {
+                Text("Przyznaj uprawnienia")
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AppNavigation(
+    rootPath: String,
+    repository: FileRepository
+) {
+    var selectedTab by rememberSaveable { mutableStateOf(0) }
+    var activeVideoUriString by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val storageInfo = remember(selectedTab) { repository.getStorageInfo() }
+    val (totalBytes, freeBytes) = storageInfo
+    val usedBytes = totalBytes - freeBytes
+    val storageProgress = if (totalBytes > 0L) usedBytes.toFloat() / totalBytes.toFloat() else 0f
+
+    if (activeVideoUriString != null) {
         VideoPlayerScreen(
-            fileUri = activeVideoUri!!,
-            onDismiss = { activeVideoUri = null }
+            fileUri = Uri.parse(activeVideoUriString!!),
+            onDismiss = { activeVideoUriString = null }
         )
-    } else if (hasFullAccess) {
-        // Główny kontener aplikacji z dolnym menu
+    } else {
         Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(end = 16.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(text = "Explorer")
+
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = "${formatCompactSize(usedBytes)} / ${formatCompactSize(totalBytes)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                LinearProgressIndicator(
+                                    progress = { storageProgress },
+                                    modifier = Modifier
+                                        .width(110.dp)
+                                        .height(5.dp)
+                                        .clip(RoundedCornerShape(3.dp))
+                                )
+                            }
+                        }
+                    }
+                )
+            },
             bottomBar = {
                 NavigationBar {
                     NavigationBarItem(
@@ -109,113 +211,28 @@ fun AppNavigation(repository: FileRepository, httpServer: LocalHttpServer) {
                     )
                 }
             }
-        ) { paddingValues ->
-            Box(modifier = Modifier.padding(paddingValues)) {
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
                 if (selectedTab == 0) {
                     MainBrowserScreen(
-                        rootPath = repository.getRootPath(),
+                        rootPath = rootPath,
                         repository = repository,
-                        onVideoClick = { videoUri -> activeVideoUri = videoUri }
+                        onVideoClick = { uri -> activeVideoUriString = uri.toString() }
                     )
                 } else {
-                    NetworkScreen(httpServer = httpServer)
-                }
-            }
-        }
-    } else {
-        // Ekran prośby o uprawnienia (Pozostaje bez zmian)
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = "Wymagany pełny dostęp",
-                    style = MaterialTheme.typography.headlineMedium,
-                    modifier = Modifier.padding(bottom = 16.dp)
-                )
-                Text(
-                    text = "Aby zarządzać całą pamięcią urządzenia, zezwól na dostęp w ustawieniach systemu.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(horizontal = 32.dp).padding(bottom = 24.dp)
-                )
-                Button(onClick = {
-                    try {
-                        val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
-                            data = Uri.parse("package:${context.packageName}")
-                        }
-                        context.startActivity(intent)
-                    } catch (e: Exception) {
-                        val intent = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
-                        context.startActivity(intent)
-                    }
-                }) {
-                    Text("Przejdź do Ustawień")
+                    NetworkTransferScreen(rootPath = rootPath)
                 }
             }
         }
     }
 }
 
-@Composable
-fun NetworkScreen(httpServer: LocalHttpServer) {
-    val context = LocalContext.current
-    var isServerRunning by remember { mutableStateOf(false) }
-    val ipAddress = remember(isServerRunning) { getWifiIpAddress(context) }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Text(
-            text = "Dostęp z sieci lokalnej",
-            style = MaterialTheme.typography.headlineMedium,
-            modifier = Modifier.padding(bottom = 8.dp)
-        )
-        Text(
-            text = "Możesz przeglądać pliki tego telefonu z poziomu przeglądarki na komputerze.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(bottom = 32.dp),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center // <-- POPRAWKA
-        )
-
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 32.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column {
-                    Text(
-                        text = if (isServerRunning) "Serwer aktywny" else "Serwer wyłączony",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    if (isServerRunning) {
-                        Text(
-                            text = "http://$ipAddress:8080",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-                Switch(
-                    checked = isServerRunning,
-                    onCheckedChange = { checked ->
-                        isServerRunning = checked
-                        if (checked) httpServer.start() else httpServer.stop()
-                    }
-                )
-            }
-        }
-    }
+private fun formatCompactSize(bytes: Long): String {
+    if (bytes <= 0L) return "0 GB"
+    val gb = bytes / (1024.0 * 1024.0 * 1024.0)
+    return String.format(Locale.getDefault(), "%.1f GB", gb)
 }
