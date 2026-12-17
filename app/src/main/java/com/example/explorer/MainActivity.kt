@@ -31,7 +31,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.example.explorer.repository.FileRepository
 import com.example.explorer.ui.MainBrowserScreen
-import com.example.explorer.ui.NetworkTransferScreen
+import com.example.explorer.ui.NetworkScreen
 import com.example.explorer.ui.VideoPlayerScreen
 import com.example.explorer.ui.theme.ExplorerTheme
 import java.util.Locale
@@ -39,7 +39,7 @@ import java.util.Locale
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val repository = FileRepository(applicationContext)
+        val repository = FileRepository()
         val rootPath = Environment.getExternalStorageDirectory().absolutePath
 
         setContent {
@@ -224,7 +224,7 @@ fun AppNavigation(
                         onVideoClick = { uri -> activeVideoUriString = uri.toString() }
                     )
                 } else {
-                    NetworkTransferScreen(rootPath = rootPath)
+                    NetworkScreen(rootPath = rootPath)
                 }
             }
         }
