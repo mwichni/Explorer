@@ -1,13 +1,16 @@
 package com.example.explorer
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
+import android.text.format.Formatter
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -25,13 +28,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.example.explorer.network.LocalHttpServer
 import com.example.explorer.repository.FileRepository
 import com.example.explorer.ui.MainBrowserScreen
-import com.example.explorer.ui.NetworkScreen
 import com.example.explorer.ui.VideoPlayerScreen
 import com.example.explorer.ui.theme.ExplorerTheme
 import java.util.Locale
@@ -142,7 +146,6 @@ fun PermissionWrapper(
         }
     }
 }
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppNavigation(
@@ -225,6 +228,81 @@ fun AppNavigation(
                     )
                 } else {
                     NetworkScreen(rootPath = rootPath)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun NetworkScreen(rootPath: String) {
+    val context = LocalContext.current
+    var isServerRunning by rememberSaveable { mutableStateOf(false) }
+    val server = remember { LocalHttpServer(rootPath) }
+
+    val ipAddress = remember {
+        try {
+            val wifiManager = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            @Suppress("DEPRECATION")
+            Formatter.formatIpAddress(wifiManager.connectionInfo.ipAddress)
+        } catch (e: Exception) {
+            "127.0.0.1"
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            server.stop()
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = "Udostępnianie plików przez Wi-Fi",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = if (isServerRunning) "Serwer działa. Wpisz w przeglądarce:" else "Uruchom serwer, aby przeglądać pliki na komputerze.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                if (isServerRunning) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "http://$ipAddress:8080",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(modifier = Modifier.height(20.dp))
+                Button(
+                    onClick = {
+                        if (isServerRunning) {
+                            server.stop()
+                            isServerRunning = false
+                        } else {
+                            server.start()
+                            isServerRunning = true
+                        }
+                    }
+                ) {
+                    Text(if (isServerRunning) "Zatrzymaj serwer" else "Uruchom serwer")
                 }
             }
         }
