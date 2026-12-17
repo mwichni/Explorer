@@ -238,7 +238,7 @@ fun AppNavigation(
 fun NetworkScreen(rootPath: String) {
     val context = LocalContext.current
     var isServerRunning by rememberSaveable { mutableStateOf(false) }
-    val server = remember { LocalHttpServer(rootPath) }
+    val server = remember { LocalHttpServer() }
 
     val ipAddress = remember {
         try {
