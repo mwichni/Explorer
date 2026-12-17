@@ -42,7 +42,7 @@ import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        super.onCreate(savedInstanceState)actionBar?.hide()
         val repository = FileRepository()
         val rootPath = Environment.getExternalStorageDirectory().absolutePath
 
