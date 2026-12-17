@@ -646,7 +646,6 @@ fun FileListView(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
                                     .padding(4.dp)
-                                    .background(Color.Black.copy(alpha = 0.45f), shape = CircleShape)
                             ) {
                                 Checkbox(
                                     checked = isSelected,
