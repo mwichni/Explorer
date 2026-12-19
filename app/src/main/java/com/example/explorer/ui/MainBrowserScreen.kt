@@ -3,7 +3,6 @@ package com.example.explorer.ui
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -16,11 +15,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,12 +57,28 @@ fun MainBrowserScreen(
     var clipboardFiles by remember { mutableStateOf<List<File>>(emptyList()) }
     var isCutOperation by remember { mutableStateOf(false) }
 
+    // Stany okien dialogowych i podglądów
     var showCreateDialog by remember { mutableStateOf<Boolean?>(null) }
     var renameTarget by remember { mutableStateOf<File?>(null) }
     var propertiesTarget by remember { mutableStateOf<File?>(null) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showCompressDialog by remember { mutableStateOf(false) }
+    var pdfFileToView by remember { mutableStateOf<File?>(null) }
+    var textFileToEdit by remember { mutableStateOf<File?>(null) }
+    var imageFileToView by remember { mutableStateOf<File?>(null) }
+    var archiveFileToView by remember { mutableStateOf<File?>(null) }
     var refreshTrigger by remember { mutableIntStateOf(0) }
+
+    fun handleFileClick(file: File) {
+        val ext = file.extension.lowercase()
+        when {
+            ext == "pdf" -> pdfFileToView = file
+            ext in setOf("zip", "rar", "7z") -> archiveFileToView = file
+            isImageFile(file.name) -> imageFileToView = file
+            isTextFile(file.name) || file.extension.isEmpty() -> textFileToEdit = file
+            else -> onOpenFile(file)
+        }
+    }
 
     LaunchedEffect(currentPath, showHidden, sortBy, searchQuery, refreshTrigger) {
         isLoading = true
@@ -149,6 +159,10 @@ fun MainBrowserScreen(
                         },
                         onPropertiesSingle = {
                             selectedPaths.firstOrNull()?.let { propertiesTarget = File(it) }
+                            selectedPaths = emptySet()
+                        },
+                        onOpenNewWindowSingle = {
+                            selectedPaths.firstOrNull()?.let { openInNewWindow(context, File(it)) }
                             selectedPaths = emptySet()
                         }
                     )
@@ -266,7 +280,7 @@ fun MainBrowserScreen(
                                         } else if (item.isDirectory) {
                                             onNavigateTo(itemPath)
                                         } else {
-                                            onOpenFile(File(itemPath))
+                                            handleFileClick(File(itemPath))
                                         }
                                     },
                                     onLongClick = {
@@ -282,9 +296,9 @@ fun MainBrowserScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 if (item.isDirectory) {
-                                    YellowFolderIcon(modifier = Modifier.size(40.dp))
+                                    FolderVectorIcon(modifier = Modifier.size(40.dp))
                                 } else {
-                                    GenericFileIcon(modifier = Modifier.size(40.dp))
+                                    FileVectorIcon(fileName = item.name, modifier = Modifier.size(40.dp))
                                 }
                                 Spacer(Modifier.height(6.dp))
                                 Text(
@@ -314,7 +328,7 @@ fun MainBrowserScreen(
                                         } else if (item.isDirectory) {
                                             onNavigateTo(itemPath)
                                         } else {
-                                            onOpenFile(File(itemPath))
+                                            handleFileClick(File(itemPath))
                                         }
                                     },
                                     onLongClick = {
@@ -325,9 +339,9 @@ fun MainBrowserScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             if (item.isDirectory) {
-                                YellowFolderIcon(modifier = Modifier.size(38.dp))
+                                FolderVectorIcon(modifier = Modifier.size(38.dp))
                             } else {
-                                GenericFileIcon(modifier = Modifier.size(38.dp))
+                                FileVectorIcon(fileName = item.name, modifier = Modifier.size(38.dp))
                             }
 
                             Spacer(Modifier.width(14.dp))
@@ -443,43 +457,28 @@ fun MainBrowserScreen(
             }
         )
     }
-}
 
-@Composable
-private fun YellowFolderIcon(modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val tabPath = Path().apply {
-            moveTo(w * 0.08f, h * 0.24f)
-            lineTo(w * 0.08f, h * 0.16f)
-            lineTo(w * 0.42f, h * 0.16f)
-            lineTo(w * 0.50f, h * 0.24f)
-            close()
-        }
-        drawPath(tabPath, Color(0xFFFFB300))
-        drawRoundRect(
-            color = Color(0xFFFFCA28),
-            topLeft = Offset(w * 0.08f, h * 0.24f),
-            size = Size(w * 0.84f, h * 0.62f),
-            cornerRadius = CornerRadius(w * 0.08f, w * 0.08f)
+    pdfFileToView?.let { file ->
+        PdfViewerDialog(file = file, onDismiss = { pdfFileToView = null })
+    }
+
+    textFileToEdit?.let { file ->
+        TextEditorDialog(
+            file = file,
+            onDismiss = { textFileToEdit = null },
+            onSaved = { refreshTrigger++ }
         )
     }
-}
 
-@Composable
-private fun GenericFileIcon(modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        drawRoundRect(
-            color = Color(0xFF90CAF9),
-            topLeft = Offset(w * 0.18f, h * 0.10f),
-            size = Size(w * 0.64f, h * 0.80f),
-            cornerRadius = CornerRadius(w * 0.08f, w * 0.08f)
+    imageFileToView?.let { file ->
+        ImageViewerDialog(initialFile = file, onDismiss = { imageFileToView = null })
+    }
+
+    archiveFileToView?.let { file ->
+        ZipViewerDialog(
+            zipFile = file,
+            onDismiss = { archiveFileToView = null },
+            onExtracted = { refreshTrigger++ }
         )
-        drawLine(Color(0xFF1565C0), Offset(w * 0.30f, h * 0.36f), Offset(w * 0.70f, h * 0.36f), strokeWidth = 3f)
-        drawLine(Color(0xFF1565C0), Offset(w * 0.30f, h * 0.52f), Offset(w * 0.70f, h * 0.52f), strokeWidth = 3f)
-        drawLine(Color(0xFF1565C0), Offset(w * 0.30f, h * 0.68f), Offset(w * 0.55f, h * 0.68f), strokeWidth = 3f)
     }
 }

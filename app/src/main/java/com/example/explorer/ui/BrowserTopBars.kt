@@ -232,7 +232,12 @@ fun SelectionActionBar(
                         )
                         DropdownMenuItem(
                             text = { Text("Właściwości") },
-                            onClick = { moreMenu = false; onPropertiesSingle() }
+                            onClick = { moreMenu = false; onPropertiesSingle()
+                        DropdownMenuItem(
+                        text = { Text("Otwórz w nowym oknie") },
+                        onClick = { moreMenu = false; onOpenNewWindowSingle() }
+                    )
+                    }
                         )
                     }
                 }

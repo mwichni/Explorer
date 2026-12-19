@@ -1,6 +1,7 @@
 package com.example.explorer.ui
 
 import androidx.compose.ui.graphics.asImageBitmap
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -228,13 +229,104 @@ fun CompressZipDialog(
         }
     )
 }
+
 @Composable
 fun PdfViewerDialog(file: File, onDismiss: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    LaunchedEffect(file) {
-        openFileWith(context, file)
-        onDismiss()
+    var currentPageIndex by remember { mutableIntStateOf(0) }
+    var totalPages by remember { mutableIntStateOf(0) }
+    var pageBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(file, currentPageIndex) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            var pfd: android.os.ParcelFileDescriptor? = null
+            var renderer: android.graphics.pdf.PdfRenderer? = null
+            try {
+                pfd = android.os.ParcelFileDescriptor.open(file, android.os.ParcelFileDescriptor.MODE_READ_ONLY)
+                renderer = android.graphics.pdf.PdfRenderer(pfd)
+                totalPages = renderer.pageCount
+
+                if (totalPages > 0) {
+                    val safeIndex = currentPageIndex.coerceIn(0, totalPages - 1)
+                    val page = renderer.openPage(safeIndex)
+                    val bmp = android.graphics.Bitmap.createBitmap(page.width * 2, page.height * 2, android.graphics.Bitmap.Config.ARGB_8888)
+                    bmp.eraseColor(android.graphics.Color.WHITE)
+                    page.render(bmp, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    page.close()
+                    pageBitmap = bmp
+                }
+            } catch (e: Exception) {
+                errorMsg = "Nie można otworzyć PDF: ${e.localizedMessage}"
+            } finally {
+                try { renderer?.close() } catch (_: Exception) {}
+                try { pfd?.close() } catch (_: Exception) {}
+            }
+        }
     }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = file.name, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    if (totalPages > 0) {
+                        Text(
+                            text = "Strona ${currentPageIndex + 1} z $totalPages",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                IconButton(onClick = { openInNewWindow(context, file); onDismiss() }) {
+                    OpenNewWindowIcon(tint = LocalContentColor.current)
+                }
+            }
+        },
+        text = {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp)
+                    .androidx.compose.foundation.background(androidx.compose.ui.graphics.Color.DarkGray),
+                contentAlignment = androidx.compose.ui.Alignment.Center
+            ) {
+                if (errorMsg != null) {
+                    Text(text = errorMsg!!, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp))
+                } else if (pageBitmap != null) {
+                    androidx.compose.foundation.Image(
+                        bitmap = pageBitmap!!.asImageBitmap(),
+                        contentDescription = "Strona PDF",
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    CircularProgressIndicator()
+                }
+            }
+        },
+        confirmButton = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                Row {
+                    TextButton(enabled = currentPageIndex > 0, onClick = { currentPageIndex-- }) {
+                        Text("< Poprzednia")
+                    }
+                    TextButton(enabled = currentPageIndex < totalPages - 1, onClick = { currentPageIndex++ }) {
+                        Text("Następna >")
+                    }
+                }
+                TextButton(onClick = onDismiss) { Text("Zamknij") }
+            }
+        }
+    )
 }
 
 @Composable
@@ -244,13 +336,25 @@ fun ImageViewerDialog(
     imageFiles: List<File> = emptyList(),
     onDismiss: () -> Unit
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val targetFile = initialFile ?: file ?: return
     val bitmap = remember(targetFile) {
         android.graphics.BitmapFactory.decodeFile(targetFile.absolutePath)
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(targetFile.name, maxLines = 1) },
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                Text(targetFile.name, maxLines = 1, modifier = Modifier.weight(1f))
+                IconButton(onClick = { openInNewWindow(context, targetFile); onDismiss() }) {
+                    OpenNewWindowIcon(tint = LocalContentColor.current)
+                }
+            }
+        },
         text = {
             if (bitmap != null) {
                 val imageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
@@ -288,7 +392,18 @@ fun TextEditorDialog(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(file.name, maxLines = 1) },
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                Text(file.name, maxLines = 1, modifier = Modifier.weight(1f))
+                IconButton(onClick = { openInNewWindow(context, file); onDismiss() }) {
+                    OpenNewWindowIcon(tint = LocalContentColor.current)
+                }
+            }
+        },
         text = {
             OutlinedTextField(
                 value = content,
