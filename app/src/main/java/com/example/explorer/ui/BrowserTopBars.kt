@@ -37,11 +37,7 @@ fun StandardBrowserTopBar(
 
     TopAppBar(
         title = {
-            Text(
-                text = currentDirName,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Text(text = currentDirName, maxLines = 1, overflow = TextOverflow.Ellipsis)
         },
         navigationIcon = {
             if (canNavigateUp) {
@@ -55,11 +51,10 @@ fun StandardBrowserTopBar(
                 Icon(Icons.Default.Search, contentDescription = "Szukaj")
             }
             IconButton(onClick = onToggleView) {
-                    ViewModeIcon(isGridView = isGridView, tint = LocalContentColor.current)
+                ViewModeIcon(isGridView = isGridView, tint = LocalContentColor.current)
             }
-
             IconButton(onClick = onOpenNetwork) {
-                Icon(Icons.Default.WifiTethering, contentDescription = "Sieć i FTP")
+                Icon(Icons.Default.Share, contentDescription = "Sieć i FTP")
             }
 
             Box {
@@ -67,87 +62,53 @@ fun StandardBrowserTopBar(
                     Icon(Icons.Default.MoreVert, contentDescription = "Więcej opcji")
                 }
 
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false }
-                ) {
+                DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                     DropdownMenuItem(
                         text = { Text("Nowy folder") },
-                        leadingIcon = { Icon(Icons.Default.CreateNewFolder, contentDescription = null) },
-                        onClick = {
-                            menuExpanded = false
-                            onCreateFolder()
-                        }
+                        leadingIcon = { Icon(Icons.Default.Add, contentDescription = null) },
+                        onClick = { menuExpanded = false; onCreateFolder() }
                     )
                     DropdownMenuItem(
                         text = { Text("Nowy plik") },
-                        leadingIcon = { Icon(Icons.Default.NoteAdd, contentDescription = null) },
-                        onClick = {
-                            menuExpanded = false
-                            onCreateFile()
-                        }
+                        leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                        onClick = { menuExpanded = false; onCreateFile() }
                     )
                     HorizontalDivider()
                     DropdownMenuItem(
                         text = { Text("Sortuj według...") },
-                        leadingIcon = { Icon(Icons.Default.Sort, contentDescription = null) },
-                        onClick = {
-                            menuExpanded = false
-                            sortMenuExpanded = true
-                        }
+                        leadingIcon = { Icon(Icons.Default.Menu, contentDescription = null) },
+                        onClick = { menuExpanded = false; sortMenuExpanded = true }
                     )
                     DropdownMenuItem(
                         text = { Text(if (showHidden) "Ukryj pliki ukryte" else "Pokaż pliki ukryte") },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = if (showHidden) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                contentDescription = null
-                            )
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onToggleHidden()
-                        }
+                        leadingIcon = { Icon(Icons.Default.Info, contentDescription = null) },
+                        onClick = { menuExpanded = false; onToggleHidden() }
                     )
                 }
 
-                DropdownMenu(
-                    expanded = sortMenuExpanded,
-                    onDismissRequest = { sortMenuExpanded = false }
-                ) {
+                DropdownMenu(expanded = sortMenuExpanded, onDismissRequest = { sortMenuExpanded = false }) {
                     DropdownMenuItem(
                         text = { Text("Nazwa (A-Z)") },
-                        onClick = {
-                            sortMenuExpanded = false
-                            onSortSelected("NAME_ASC")
-                        }
+                        onClick = { sortMenuExpanded = false; onSortSelected("NAME_ASC") }
                     )
                     DropdownMenuItem(
                         text = { Text("Nazwa (Z-A)") },
-                        onClick = {
-                            sortMenuExpanded = false
-                            onSortSelected("NAME_DESC")
-                        }
+                        onClick = { sortMenuExpanded = false; onSortSelected("NAME_DESC") }
                     )
                     DropdownMenuItem(
                         text = { Text("Rozmiar (największe)") },
-                        onClick = {
-                            sortMenuExpanded = false
-                            onSortSelected("SIZE_DESC")
-                        }
+                        onClick = { sortMenuExpanded = false; onSortSelected("SIZE_DESC") }
                     )
                     DropdownMenuItem(
                         text = { Text("Data (najnowsze)") },
-                        onClick = {
-                            sortMenuExpanded = false
-                            onSortSelected("DATE_DESC")
-                        }
+                        onClick = { sortMenuExpanded = false; onSortSelected("DATE_DESC") }
                     )
                 }
             }
         }
     )
 }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SearchTopBar(
@@ -196,10 +157,7 @@ fun SelectionTopBar(
             containerColor = MaterialTheme.colorScheme.secondaryContainer
         ),
         title = {
-            Text(
-                text = "Zaznaczono: $selectedCount",
-                fontWeight = FontWeight.Bold
-            )
+            Text(text = "Zaznaczono: $selectedCount", fontWeight = FontWeight.Bold)
         },
         navigationIcon = {
             IconButton(onClick = onClearSelection) {
@@ -208,16 +166,16 @@ fun SelectionTopBar(
         },
         actions = {
             IconButton(onClick = onSelectAll) {
-                Icon(Icons.Default.SelectAll, contentDescription = "Zaznacz wszystko")
+                Icon(Icons.Default.CheckCircle, contentDescription = "Zaznacz wszystko")
             }
             IconButton(onClick = onCopySelected) {
-                Icon(Icons.Default.ContentCopy, contentDescription = "Kopiuj")
+                CopyVectorIcon(tint = LocalContentColor.current)
             }
             IconButton(onClick = onCutSelected) {
-                Icon(Icons.Default.ContentCut, contentDescription = "Wytnij")
+                CutVectorIcon(tint = LocalContentColor.current)
             }
             IconButton(onClick = onCompressSelected) {
-                Icon(Icons.Default.FolderZip, contentDescription = "Kompresuj ZIP")
+                ZipVectorIcon(tint = LocalContentColor.current)
             }
             IconButton(onClick = onDeleteSelected) {
                 Icon(Icons.Default.Delete, contentDescription = "Usuń", tint = MaterialTheme.colorScheme.error)
@@ -271,11 +229,10 @@ fun BreadcrumbBar(
             )
 
             if (!isLast) {
-                Icon(
-                    imageVector = Icons.Default.ChevronRight,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                Text(
+                    text = " › ",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }

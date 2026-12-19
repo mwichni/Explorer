@@ -13,7 +13,8 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -267,11 +268,9 @@ fun MainBrowserScreen(
                                 modifier = Modifier.padding(12.dp).fillMaxWidth(),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Icon(
-                                    imageVector = if (item.isDirectory) Icons.Default.Folder else Icons.Default.InsertDriveFile,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(36.dp),
-                                    tint = if (item.isDirectory) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                Text(
+                                    text = if (isSelected) "✅" else if (item.isDirectory) "📁" else "📄",
+                                    style = MaterialTheme.typography.headlineMedium
                                 )
                                 Spacer(Modifier.height(6.dp))
                                 Text(
@@ -301,13 +300,18 @@ fun MainBrowserScreen(
                                 }
                             },
                             leadingContent = {
-                                Icon(
-                                    imageVector = if (isSelected) Icons.Default.CheckCircle
-                                    else if (item.isDirectory) Icons.Default.Folder
-                                    else Icons.Default.InsertDriveFile,
-                                    contentDescription = null,
-                                    tint = if (isSelected || item.isDirectory) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = Icons.Default.CheckCircle,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                } else {
+                                    Text(
+                                        text = if (item.isDirectory) "📁" else "📄",
+                                        style = MaterialTheme.typography.titleLarge
+                                    )
+                                }
                             },
                             trailingContent = {
                                 Box {
@@ -360,6 +364,7 @@ fun MainBrowserScreen(
             }
         }
     }
+
     showCreateDialog?.let { isDir ->
         CreateNewDialog(
             isDirectory = isDir,

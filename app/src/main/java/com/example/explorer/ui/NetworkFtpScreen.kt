@@ -9,7 +9,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -36,15 +40,13 @@ fun NetworkFtpScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Serwer HTTP, 1 = Klient FTP
+    var selectedTab by remember { mutableIntStateOf(0) }
 
-    // Stan serwera HTTP
     var httpServer by remember { mutableStateOf<LocalHttpServer?>(null) }
     var isServerRunning by remember { mutableStateOf(false) }
     var serverPort by remember { mutableStateOf("8080") }
     var serverError by remember { mutableStateOf<String?>(null) }
 
-    // Stan klienta FTP
     val ftpRepository = remember { FtpRepository() }
     var ftpHost by remember { mutableStateOf("") }
     var ftpPort by remember { mutableStateOf("21") }
@@ -56,7 +58,6 @@ fun NetworkFtpScreen(
     var ftpFiles by remember { mutableStateOf<List<FileItem>>(emptyList()) }
     var ftpError by remember { mutableStateOf<String?>(null) }
 
-    // Sprzątanie zasobów przy opuszczeniu ekranu
     DisposableEffect(Unit) {
         onDispose {
             try {
@@ -111,18 +112,17 @@ fun NetworkFtpScreen(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
                     text = { Text("Serwer HTTP (Wi-Fi)") },
-                    icon = { Icon(Icons.Default.WifiTethering, contentDescription = null) }
+                    icon = { Icon(Icons.Default.Share, contentDescription = null) }
                 )
                 Tab(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
                     text = { Text("Klient FTP") },
-                    icon = { Icon(Icons.Default.CloudQueue, contentDescription = null) }
+                    icon = { Icon(Icons.Default.Refresh, contentDescription = null) }
                 )
             }
 
             if (selectedTab == 0) {
-                // --- ZAKŁADKA 1: LOKALNY SERWER HTTP ---
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -188,7 +188,7 @@ fun NetworkFtpScreen(
                                 )
                             ) {
                                 Icon(
-                                    imageVector = if (isServerRunning) Icons.Default.Stop else Icons.Default.PlayArrow,
+                                    imageVector = if (isServerRunning) Icons.Default.Close else Icons.Default.PlayArrow,
                                     contentDescription = null
                                 )
                                 Spacer(Modifier.width(8.dp))
@@ -230,7 +230,6 @@ fun NetworkFtpScreen(
                     }
                 }
             } else {
-                // --- ZAKŁADKA 2: KLIENT FTP ---
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -302,7 +301,6 @@ fun NetworkFtpScreen(
                             }
                         }
                     } else {
-                        // Widok połączonego serwera FTP
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -339,7 +337,7 @@ fun NetworkFtpScreen(
                                 item {
                                     ListItem(
                                         headlineContent = { Text(".. (Katalog nadrzędny)") },
-                                        leadingContent = { Icon(Icons.Default.Folder, contentDescription = null) },
+                                        leadingContent = { Text("📁", style = MaterialTheme.typography.titleLarge) },
                                         modifier = Modifier.clickable {
                                             val parent = currentFtpPath.trimEnd('/').substringBeforeLast('/', "/")
                                                 .let { if (it.isEmpty()) "/" else it }
@@ -350,6 +348,7 @@ fun NetworkFtpScreen(
                             }
 
                             items(ftpFiles) { item ->
+                                val remotePath = item.uri.toString()
                                 ListItem(
                                     headlineContent = { Text(item.name) },
                                     supportingContent = {
@@ -358,9 +357,9 @@ fun NetworkFtpScreen(
                                         }
                                     },
                                     leadingContent = {
-                                        Icon(
-                                            imageVector = if (item.isDirectory) Icons.Default.Folder else Icons.Default.InsertDriveFile,
-                                            contentDescription = null
+                                        Text(
+                                            text = if (item.isDirectory) "📁" else "📄",
+                                            style = MaterialTheme.typography.titleLarge
                                         )
                                     },
                                     trailingContent = {
@@ -374,7 +373,7 @@ fun NetworkFtpScreen(
                                                         port = ftpPort.toIntOrNull() ?: 21,
                                                         user = ftpUser.trim(),
                                                         pass = ftpPass,
-                                                        remoteFilePath = item.path,
+                                                        remoteFilePath = remotePath,
                                                         localDestination = destFile
                                                     ).onSuccess {
                                                         isFtpLoading = false
@@ -389,13 +388,13 @@ fun NetworkFtpScreen(
                                                     }
                                                 }
                                             }) {
-                                                Icon(Icons.Default.Download, contentDescription = "Pobierz")
+                                                Icon(Icons.Default.Add, contentDescription = "Pobierz")
                                             }
                                         }
                                     },
                                     modifier = Modifier.clickable {
                                         if (item.isDirectory) {
-                                            loadFtpDirectory(item.path)
+                                            loadFtpDirectory(remotePath)
                                         }
                                     }
                                 )
