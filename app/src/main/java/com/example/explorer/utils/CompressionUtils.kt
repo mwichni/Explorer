@@ -127,8 +127,7 @@ object CompressionUtils {
                 SevenZFile.builder().setFile(archiveFile).get().use { sz ->
                     var entry: SevenZArchiveEntry? = sz.nextEntry
                     while (entry != null) {
-                        addPathWithParents(entry.name, entry.isDirectory, entry.size, entry.compressedSize)
-                        entry = sz.nextEntry
+                        addPathWithParents(entry.name, entry.isDirectory, entry.size, entry.size)
                     }
                 }
             }
