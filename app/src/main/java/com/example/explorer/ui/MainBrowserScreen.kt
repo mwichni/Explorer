@@ -567,40 +567,14 @@ fun MainBrowserScreen(
                     )
                 }
 
-                zipFileNameToUnzip?.let { zipName ->
-                    AlertDialog(
-                        onDismissRequest = { zipFileNameToUnzip = null },
-                        title = { Text("Rozpakuj archiwum") },
-                        text = { Text("Czy chcesz rozpakować plik '$zipName' w tym folderze?") },
-                        confirmButton = {
-                            Button(onClick = {
-                                zipFileNameToUnzip = null
-                                scope.launch {
-                                    isLoading = true
-                                    withContext(Dispatchers.IO) {
-                                        try {
-                                            val zipFile = File("$currentPath/$zipName")
-                                            val targetDir = File(currentPath, zipName.substringBeforeLast('.'))
-                                            if (!targetDir.exists()) targetDir.mkdirs()
-                                            com.example.explorer.utils.CompressionUtils.unzipFile(zipFile, targetDir)
-                                        } catch (e: Exception) {
-                                            withContext(Dispatchers.Main) {
-                                                Toast.makeText(
-                                                    context,
-                                                    "Błąd rozpakowywania: ${e.localizedMessage}",
-                                                    Toast.LENGTH_LONG
-                                                ).show()
-                                            }
-                                        }
-                                    }
-                                    refreshTrigger++
-                                    isLoading = false
-                                }
-                            }) { Text("Rozpakuj") }
-                        },
-                        dismissButton = { TextButton(onClick = { zipFileNameToUnzip = null }) { Text("Anuluj") } }
+                                zipFileNameToUnzip?.let { zipName ->
+                    ZipViewerDialog(
+                        file = File("$currentPath/$zipName"),
+                        onDismiss = { zipFileNameToUnzip = null },
+                        onExtracted = { refreshTrigger++ }
                     )
                 }
+
 
                 imageFilePathToView?.let { path ->
                     val folderImages = remember(fileItems, currentPath) {
@@ -952,17 +926,7 @@ fun openFileWith(context: Context, file: File) {
 
 fun openInNewWindow(context: Context, file: File) {
     try {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
-        val mimeType = MimeTypeMap.getSingleton()
-            .getMimeTypeFromExtension(file.extension.lowercase()) ?: "*/*"
-
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, mimeType)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
-            addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
-        }
-        context.startActivity(intent)
+        com.example.explorer.ViewerActivity.launchInNewWindow(context, file)
     } catch (e: Exception) {
         Toast.makeText(context, "Nie można otworzyć w nowym oknie", Toast.LENGTH_SHORT).show()
     }
