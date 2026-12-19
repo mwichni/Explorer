@@ -314,7 +314,7 @@ fun MainBrowserScreen(
                                         text = { Text("Sortuj: Nazwa") },
                                         onClick = { sortType = SortType.NAME; showSortMenu = false }
                                     )
-                                                                        DropdownMenuItem(
+                                    DropdownMenuItem(
                                         text = { Text("Sortuj: Rozmiar") },
                                         onClick = { sortType = SortType.SIZE; showSortMenu = false }
                                     )
@@ -424,6 +424,7 @@ fun MainBrowserScreen(
             }
         }
     ) { paddingValues ->
+
         var zipFileNameToUnzip by rememberSaveable { mutableStateOf<String?>(null) }
         var textFilePathToEdit by rememberSaveable { mutableStateOf<String?>(null) }
         var pdfFilePathToView by rememberSaveable { mutableStateOf<String?>(null) }
@@ -566,13 +567,6 @@ fun MainBrowserScreen(
                         text = { Text("Czy chcesz rozpakować plik '$zipName' w tym folderze?") },
                         confirmButton = {
                             Button(onClick = {
-                                                zipFileNameToUnzip?.let { zipName ->
-                    AlertDialog(
-                        onDismissRequest = { zipFileNameToUnzip = null },
-                        title = { Text("Rozpakuj archiwum") },
-                        text = { Text("Czy chcesz rozpakować plik '$zipName' w tym folderze?") },
-                        confirmButton = {
-                            Button(onClick = {
                                 zipFileNameToUnzip = null
                                 scope.launch {
                                     isLoading = true
@@ -597,25 +591,16 @@ fun MainBrowserScreen(
                                 }
                             }) { Text("Rozpakuj") }
                         },
-                        dismissButton = {
-                            TextButton(onClick = { zipFileNameToUnzip = null }) { Text("Anuluj") }
-                        }
+                        dismissButton = { TextButton(onClick = { zipFileNameToUnzip = null }) { Text("Anuluj") } }
                     )
                 }
 
-
                 imageFilePathToView?.let { path ->
-                    ImageViewerDialog(
-                        file = File(path),
-                        onDismiss = { imageFilePathToView = null }
-                    )
+                    ImageViewerDialog(file = File(path), onDismiss = { imageFilePathToView = null })
                 }
 
                 pdfFilePathToView?.let { path ->
-                    PdfViewerDialog(
-                        file = File(path),
-                        onDismiss = { pdfFilePathToView = null }
-                    )
+                    PdfViewerDialog(file = File(path), onDismiss = { pdfFilePathToView = null })
                 }
 
                 textFilePathToEdit?.let { path ->
@@ -775,7 +760,6 @@ fun FileListView(
                 }
             }
         } else {
-
             LazyColumn(modifier = Modifier.fillMaxSize()) {
                 items(fileItems) { item ->
                     val fullPath = "$currentPath/${item.name}"
@@ -831,7 +815,6 @@ fun FileListView(
                 }
             }
         }
-
         selectedItemNameForMenu?.let { itemName ->
             val fullPath = "$currentPath/$itemName"
             val fileObj = File(fullPath)
@@ -887,6 +870,7 @@ fun FileListView(
                 confirmButton = { TextButton(onClick = { selectedItemNameForMenu = null }) { Text("Anuluj") } }
             )
         }
+
         if (showDeleteDialog && selectedItemNameForMenu != null) {
             val targetName = selectedItemNameForMenu!!
             AlertDialog(
@@ -970,6 +954,7 @@ fun openInNewWindow(context: Context, file: File) {
 
 private val thumbnailCache = android.util.LruCache<String, Bitmap>(40 * 1024 * 1024)
 private val thumbnailSemaphore = kotlinx.coroutines.sync.Semaphore(4)
+
 @Composable
 fun FileItemThumbnail(
     item: FileItem,
@@ -1198,6 +1183,7 @@ fun searchRecursive(rootDir: File, query: String, coroutineContext: kotlin.corou
     }
     return resultList
 }
+
 @Composable
 fun ImageViewerDialog(file: File, onDismiss: () -> Unit) {
     val context = LocalContext.current
@@ -1610,5 +1596,3 @@ fun FilePropertiesDialog(file: File, onDismiss: () -> Unit) {
         confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } }
     )
 }
-
-
