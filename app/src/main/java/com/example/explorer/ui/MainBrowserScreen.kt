@@ -17,6 +17,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.*
@@ -47,6 +48,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -103,6 +105,7 @@ fun MainBrowserScreen(
     var searchQuery by rememberSaveable { mutableStateOf("") }
 
     var isGridView by rememberSaveable { mutableStateOf(false) }
+    var showHiddenFiles by rememberSaveable { mutableStateOf(false) }
     var sortType by rememberSaveable { mutableStateOf(SortType.NAME) }
     var showSortMenu by rememberSaveable { mutableStateOf(false) }
     var showNewFolderDialog by rememberSaveable { mutableStateOf(false) }
@@ -120,7 +123,7 @@ fun MainBrowserScreen(
     var showBatchDeleteDialog by rememberSaveable { mutableStateOf(false) }
     var showZipDialog by rememberSaveable { mutableStateOf(false) }
     var newZipName by rememberSaveable { mutableStateOf("") }
-    LaunchedEffect(currentPath, searchQuery, refreshTrigger) {
+    LaunchedEffect(currentPath, searchQuery, refreshTrigger, showHiddenFiles) {
         isLoading = true
         errorMessage = null
         try {
@@ -129,9 +132,9 @@ fun MainBrowserScreen(
             }
             val result = withContext(Dispatchers.IO) {
                 if (searchQuery.trim().isEmpty()) {
-                    repository.getFiles(currentPath)
+                    repository.getFiles(currentPath, showHiddenFiles)
                 } else {
-                    searchRecursive(File(rootPath), searchQuery, coroutineContext)
+                    searchRecursive(File(rootPath), searchQuery, showHiddenFiles, coroutineContext)
                 }
             }
             rawFileItems = result
@@ -322,6 +325,11 @@ fun MainBrowserScreen(
                                         text = { Text("Sortuj: Data") },
                                         onClick = { sortType = SortType.DATE; showSortMenu = false }
                                     )
+                                    HorizontalDivider()
+                                    DropdownMenuItem(
+                                        text = { Text(if (showHiddenFiles) "Ukryj pliki z kropką" else "Pokaż ukryte pliki") },
+                                        onClick = { showHiddenFiles = !showHiddenFiles; showSortMenu = false }
+                                    )
                                 }
                             }
                         }
@@ -424,7 +432,6 @@ fun MainBrowserScreen(
             }
         }
     ) { paddingValues ->
-
         var zipFileNameToUnzip by rememberSaveable { mutableStateOf<String?>(null) }
         var textFilePathToEdit by rememberSaveable { mutableStateOf<String?>(null) }
         var pdfFilePathToView by rememberSaveable { mutableStateOf<String?>(null) }
@@ -596,7 +603,15 @@ fun MainBrowserScreen(
                 }
 
                 imageFilePathToView?.let { path ->
-                    ImageViewerDialog(file = File(path), onDismiss = { imageFilePathToView = null })
+                    val folderImages = remember(fileItems, currentPath) {
+                        fileItems.filter { !it.isDirectory && isImageFile(it.name) }
+                            .map { it.uri.path?.let { p -> File(p) } ?: File("$currentPath/${it.name}") }
+                    }
+                    ImageViewerDialog(
+                        initialFile = File(path),
+                        imageFiles = folderImages,
+                        onDismiss = { imageFilePathToView = null }
+                    )
                 }
 
                 pdfFilePathToView?.let { path ->
@@ -815,6 +830,7 @@ fun FileListView(
                 }
             }
         }
+
         selectedItemNameForMenu?.let { itemName ->
             val fullPath = "$currentPath/$itemName"
             val fileObj = File(fullPath)
@@ -1158,14 +1174,19 @@ fun isTextFile(name: String): Boolean {
     return ext in setOf("txt", "md", "json", "xml", "kt", "java", "py", "js", "html", "css", "csv", "log", "ini", "cfg")
 }
 
-fun searchRecursive(rootDir: File, query: String, coroutineContext: kotlin.coroutines.CoroutineContext): List<FileItem> {
+fun searchRecursive(
+    rootDir: File,
+    query: String,
+    showHidden: Boolean,
+    coroutineContext: kotlin.coroutines.CoroutineContext
+): List<FileItem> {
     val resultList = mutableListOf<FileItem>()
     if (query.trim().isEmpty()) return resultList
     val isActive = coroutineContext[kotlinx.coroutines.Job]?.isActive ?: true
     if (!isActive) return resultList
     val files = rootDir.listFiles() ?: return resultList
     for (file in files) {
-        if (file.name.startsWith(".")) continue
+        if (!showHidden && file.name.startsWith(".")) continue
         if (file.name.contains(query, ignoreCase = true)) {
             resultList.add(
                 FileItem(
@@ -1178,31 +1199,47 @@ fun searchRecursive(rootDir: File, query: String, coroutineContext: kotlin.corou
             )
         }
         if (file.isDirectory) {
-            resultList.addAll(searchRecursive(file, query, coroutineContext))
+            resultList.addAll(searchRecursive(file, query, showHidden, coroutineContext))
         }
     }
     return resultList
 }
 
 @Composable
-fun ImageViewerDialog(file: File, onDismiss: () -> Unit) {
+fun ImageViewerDialog(
+    initialFile: File,
+    imageFiles: List<File>,
+    onDismiss: () -> Unit
+) {
     val context = LocalContext.current
-    var bitmap by remember(file.absolutePath) { mutableStateOf<Bitmap?>(null) }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
+    val images = remember(initialFile, imageFiles) {
+        if (imageFiles.isNotEmpty()) imageFiles else listOf(initialFile)
+    }
+    var currentIndex by rememberSaveable(initialFile.absolutePath) {
+        val idx = images.indexOfFirst { it.absolutePath == initialFile.absolutePath }
+        mutableStateOf(if (idx >= 0) idx else 0)
+    }
+    val currentFile = images[currentIndex.coerceIn(0, images.lastIndex)]
+
+    var bitmap by remember(currentFile.absolutePath) { mutableStateOf<Bitmap?>(null) }
+    var errorMsg by remember(currentFile.absolutePath) { mutableStateOf<String?>(null) }
     var isFullScreen by rememberSaveable { mutableStateOf(true) }
-    var scale by remember { mutableStateOf(1f) }
-    var offset by remember { mutableStateOf(Offset.Zero) }
+    var scale by remember(currentFile.absolutePath) { mutableStateOf(1f) }
+    var offset by remember(currentFile.absolutePath) { mutableStateOf(Offset.Zero) }
+    var dragAmountX by remember { mutableStateOf(0f) }
 
     val state = rememberTransformableState { zoomChange, offsetChange, _ ->
         scale = (scale * zoomChange).coerceIn(1f, 5f)
         offset = if (scale > 1f) offset + offsetChange else Offset.Zero
     }
 
-    LaunchedEffect(file) {
+    LaunchedEffect(currentFile.absolutePath) {
+        bitmap = null
+        errorMsg = null
         withContext(Dispatchers.IO) {
             try {
                 val decoded = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    val source = ImageDecoder.createSource(file)
+                    val source = ImageDecoder.createSource(currentFile)
                     ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
                         val maxDim = 2048
                         val w = info.size.width
@@ -1213,7 +1250,7 @@ fun ImageViewerDialog(file: File, onDismiss: () -> Unit) {
                         }
                     }
                 } else {
-                    android.graphics.BitmapFactory.decodeFile(file.absolutePath)
+                    android.graphics.BitmapFactory.decodeFile(currentFile.absolutePath)
                 }
                 bitmap = decoded
             } catch (e: Exception) {
@@ -1242,21 +1279,29 @@ fun ImageViewerDialog(file: File, onDismiss: () -> Unit) {
                     IconButton(onClick = onDismiss) {
                         Icon(Icons.Default.ArrowBack, contentDescription = "Zamknij", tint = Color.White)
                     }
-                    Text(
-                        text = file.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = currentFile.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (images.size > 1) {
+                            Text(
+                                text = "${currentIndex + 1} / ${images.size}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.LightGray
+                            )
+                        }
+                    }
                     IconButton(onClick = { isFullScreen = !isFullScreen }) {
                         FullScreenToggleIcon(isFullScreen = isFullScreen, tint = Color.White)
                     }
-                    IconButton(onClick = { openInNewWindow(context, file) }) {
+                    IconButton(onClick = { openInNewWindow(context, currentFile) }) {
                         OpenNewWindowIcon(tint = Color.White)
                     }
-                    IconButton(onClick = { openFileWith(context, file) }) {
+                    IconButton(onClick = { openFileWith(context, currentFile) }) {
                         Icon(Icons.Default.Share, contentDescription = "Otwórz za pomocą", tint = Color.White)
                     }
                 }
@@ -1265,7 +1310,23 @@ fun ImageViewerDialog(file: File, onDismiss: () -> Unit) {
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .transformable(state = state),
+                        .transformable(state = state)
+                        .pointerInput(currentIndex, images.size, scale) {
+                            if (scale <= 1.05f && images.size > 1) {
+                                detectHorizontalDragGestures(
+                                    onDragStart = { dragAmountX = 0f },
+                                    onHorizontalDrag = { _, dragAmount -> dragAmountX += dragAmount },
+                                    onDragEnd = {
+                                        if (dragAmountX < -80f && currentIndex < images.lastIndex) {
+                                            currentIndex++
+                                        } else if (dragAmountX > 80f && currentIndex > 0) {
+                                            currentIndex--
+                                        }
+                                        dragAmountX = 0f
+                                    }
+                                )
+                            }
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     if (errorMsg != null) {
@@ -1273,7 +1334,7 @@ fun ImageViewerDialog(file: File, onDismiss: () -> Unit) {
                     } else if (bitmap != null) {
                         Image(
                             bitmap = bitmap!!.asImageBitmap(),
-                            contentDescription = file.name,
+                            contentDescription = currentFile.name,
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
                                 .fillMaxSize()
@@ -1287,12 +1348,36 @@ fun ImageViewerDialog(file: File, onDismiss: () -> Unit) {
                     } else {
                         CircularProgressIndicator(color = Color.White)
                     }
+
+                    if (images.size > 1) {
+                        if (currentIndex > 0) {
+                            IconButton(
+                                onClick = { currentIndex-- },
+                                modifier = Modifier
+                                    .align(Alignment.CenterStart)
+                                    .padding(8.dp)
+                                    .background(Color.Black.copy(alpha = 0.45f), CircleShape)
+                            ) {
+                                Icon(Icons.Default.KeyboardArrowLeft, contentDescription = "Poprzednie", tint = Color.White)
+                            }
+                        }
+                        if (currentIndex < images.lastIndex) {
+                            IconButton(
+                                onClick = { currentIndex++ },
+                                modifier = Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .padding(8.dp)
+                                    .background(Color.Black.copy(alpha = 0.45f), CircleShape)
+                            ) {
+                                Icon(Icons.Default.KeyboardArrowRight, contentDescription = "Następne", tint = Color.White)
+                            }
+                        }
+                    }
                 }
             }
         }
     }
 }
-
 @Composable
 fun TextEditorDialog(file: File, onDismiss: () -> Unit, onSaved: () -> Unit) {
     val context = LocalContext.current
@@ -1401,6 +1486,13 @@ fun PdfViewerDialog(file: File, onDismiss: () -> Unit) {
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var isFullScreen by rememberSaveable { mutableStateOf(false) }
 
+    var scale by remember(currentPageIndex) { mutableStateOf(1f) }
+    var offset by remember(currentPageIndex) { mutableStateOf(Offset.Zero) }
+    val transformState = rememberTransformableState { zoomChange, offsetChange, _ ->
+        scale = (scale * zoomChange).coerceIn(1f, 5f)
+        offset = if (scale > 1f) offset + offsetChange else Offset.Zero
+    }
+
     LaunchedEffect(file, currentPageIndex) {
         withContext(Dispatchers.IO) {
             var pfd: ParcelFileDescriptor? = null
@@ -1461,6 +1553,11 @@ fun PdfViewerDialog(file: File, onDismiss: () -> Unit) {
                             )
                         }
                     }
+                    if (scale > 1.05f) {
+                        TextButton(onClick = { scale = 1f; offset = Offset.Zero }) {
+                            Text("1:1")
+                        }
+                    }
                     IconButton(onClick = { isFullScreen = !isFullScreen }) {
                         FullScreenToggleIcon(isFullScreen = isFullScreen, tint = MaterialTheme.colorScheme.onSurface)
                     }
@@ -1478,7 +1575,9 @@ fun PdfViewerDialog(file: File, onDismiss: () -> Unit) {
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .background(Color.DarkGray, RoundedCornerShape(12.dp)),
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.DarkGray)
+                        .transformable(state = transformState),
                     contentAlignment = Alignment.Center
                 ) {
                     if (errorMsg != null) {
@@ -1488,7 +1587,14 @@ fun PdfViewerDialog(file: File, onDismiss: () -> Unit) {
                             bitmap = pageBitmap!!.asImageBitmap(),
                             contentDescription = "Strona PDF",
                             contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer(
+                                    scaleX = scale,
+                                    scaleY = scale,
+                                    translationX = offset.x,
+                                    translationY = offset.y
+                                )
                         )
                     } else {
                         CircularProgressIndicator()
@@ -1519,7 +1625,6 @@ fun PdfViewerDialog(file: File, onDismiss: () -> Unit) {
         }
     }
 }
-
 @Composable
 fun FullScreenToggleIcon(isFullScreen: Boolean, tint: Color) {
     Canvas(modifier = Modifier.size(20.dp)) {

@@ -23,24 +23,28 @@ class FileRepository {
         return Pair(totalBlocks * blockSize, availableBlocks * blockSize)
     }
 
-    suspend fun getFiles(currentPath: String): List<FileItem> = withContext(Dispatchers.IO) {
+    suspend fun getFiles(currentPath: String, showHidden: Boolean = false): List<FileItem> = withContext(Dispatchers.IO) {
         val fileList = mutableListOf<FileItem>()
         val currentDir = File(currentPath)
-        
+
         try {
             val files = currentDir.listFiles()
             if (files != null) {
                 for (file in files) {
-                    if (file.name.startsWith(".")) continue
+                    if (!showHidden && file.name.startsWith(".")) continue
 
-                                        fileList.add(
+                    fileList.add(
                         FileItem(
                             name = file.name,
-                            uri = Uri.fromFile(file), 
+                            uri = Uri.fromFile(file),
                             isDirectory = file.isDirectory,
                             size = if (!file.isDirectory) file.length() else 0L,
                             lastModified = file.lastModified(),
-                            childCount = if (file.isDirectory) (file.listFiles()?.count { !it.name.startsWith(".") } ?: 0) else 0
+                            childCount = if (file.isDirectory) {
+                                file.listFiles()?.count { showHidden || !it.name.startsWith(".") } ?: 0
+                            } else {
+                                0
+                            }
                         )
                     )
                 }
@@ -52,7 +56,6 @@ class FileRepository {
         return@withContext fileList
     }
 
-    // NOWOŚĆ: Tworzenie nowego folderu
     suspend fun createFolder(parentPath: String, folderName: String): Boolean = withContext(Dispatchers.IO) {
         return@withContext try {
             val newDir = File(parentPath, folderName.trim())
@@ -66,6 +69,7 @@ class FileRepository {
             false
         }
     }
+
     suspend fun createFile(parentPath: String, fileName: String): Boolean = withContext(Dispatchers.IO) {
         return@withContext try {
             val newFile = File(parentPath, fileName.trim())
