@@ -57,4 +57,7 @@ dependencies {
     // Bezpieczny odtwarzacz multimedialny od Google (ExoPlayer)
     implementation("androidx.media3:media3-exoplayer:1.3.1")
     implementation("androidx.media3:media3-ui:1.3.1")
+    // Klient FTP / FTPS
+    implementation("commons-net:commons-net:3.11.1")
+
 }

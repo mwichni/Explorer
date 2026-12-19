@@ -39,6 +39,7 @@ import com.example.explorer.ui.MainBrowserScreen
 import com.example.explorer.ui.VideoPlayerScreen
 import com.example.explorer.ui.theme.ExplorerTheme
 import java.util.Locale
+import com.example.explorer.ui.NetworkFtpScreen
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -237,6 +238,7 @@ fun AppNavigation(
 @Composable
 fun NetworkScreen(rootPath: String) {
     val context = LocalContext.current
+    var networkTab by rememberSaveable { mutableStateOf(0) }
     var isServerRunning by rememberSaveable { mutableStateOf(false) }
     val server = remember { LocalHttpServer() }
 
@@ -256,53 +258,72 @@ fun NetworkScreen(rootPath: String) {
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-        ) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        TabRow(selectedTabIndex = networkTab) {
+            Tab(
+                selected = networkTab == 0,
+                onClick = { networkTab = 0 },
+                text = { Text("Klient FTP") }
+            )
+            Tab(
+                selected = networkTab == 1,
+                onClick = { networkTab = 1 },
+                text = { Text("Serwer Wi-Fi") }
+            )
+        }
+
+        if (networkTab == 0) {
+            NetworkFtpScreen()
+        } else {
             Column(
-                modifier = Modifier.padding(20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
             ) {
-                Text(
-                    text = "Udostępnianie plików przez Wi-Fi",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = if (isServerRunning) "Serwer działa. Wpisz w przeglądarce:" else "Uruchom serwer, aby przeglądać pliki na komputerze.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                if (isServerRunning) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "http://$ipAddress:8080",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                Spacer(modifier = Modifier.height(20.dp))
-                Button(
-                    onClick = {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "Udostępnianie plików przez Wi-Fi",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = if (isServerRunning) "Serwer działa. Wpisz w przeglądarce:" else "Uruchom serwer, aby przeglądać pliki na komputerze.",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
                         if (isServerRunning) {
-                            server.stop()
-                            isServerRunning = false
-                        } else {
-                            server.start()
-                            isServerRunning = true
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "http://$ipAddress:8080",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(20.dp))
+                        Button(
+                            onClick = {
+                                if (isServerRunning) {
+                                    server.stop()
+                                    isServerRunning = false
+                                } else {
+                                    server.start()
+                                    isServerRunning = true
+                                }
+                            }
+                        ) {
+                            Text(if (isServerRunning) "Zatrzymaj serwer" else "Uruchom serwer")
                         }
                     }
-                ) {
-                    Text(if (isServerRunning) "Zatrzymaj serwer" else "Uruchom serwer")
                 }
             }
         }
