@@ -1,7 +1,6 @@
 package com.example.explorer.utils
 
 import com.github.junrar.Archive
-import org.apache.commons.compress.archivers.sevenz.SevenZArchiveEntry
 import org.apache.commons.compress.archivers.sevenz.SevenZFile
 import org.apache.commons.compress.archivers.sevenz.SevenZOutputFile
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
@@ -124,18 +123,31 @@ object CompressionUtils {
 
         when {
             ext == "7z" -> {
-                SevenZFile.builder().setFile(archiveFile).get().use { sz ->
-                    var entry: SevenZArchiveEntry? = sz.nextEntry
-                    while (entry != null) {
-                        addPathWithParents(entry.name, entry.isDirectory, entry.size, entry.size)
+                @Suppress("DEPRECATION")
+                SevenZFile(archiveFile).use { sz ->
+                    for (entry in sz.entries) {
+                        val name = entry.name ?: continue
+                        addPathWithParents(name, entry.isDirectory, entry.size, entry.size)
                     }
                 }
             }
             ext == "rar" -> {
-                Archive(archiveFile).use { rar ->
-                    for (fh in rar.fileHeaders) {
-                        addPathWithParents(fh.fileName, fh.isDirectory, fh.fullUnpackSize, fh.fullPackSize)
+                try {
+                    Archive(archiveFile).use { rar ->
+                        if (rar.isEncrypted) {
+                            throw Exception("Archiwum RAR jest zaszyfrowane hasłem")
+                        }
+                        for (fh in rar.fileHeaders) {
+                            val rawName = fh.fileName.orEmpty()
+                            if (rawName.isNotBlank()) {
+                                addPathWithParents(rawName, fh.isDirectory, fh.fullUnpackSize, fh.fullPackSize)
+                            }
+                        }
                     }
+                } catch (e: Exception) {
+                    val msg = e.message?.takeIf { it.isNotBlank() }
+                        ?: "Format RAR5 lub uszkodzony nagłówek (użyj 'Otwórz za pomocą')"
+                    throw Exception(msg)
                 }
             }
             ext == "tar" || ext == "tgz" || archiveFile.name.endsWith(".tar.gz", ignoreCase = true) -> {
@@ -184,7 +196,6 @@ object CompressionUtils {
         }
         return result
     }
-
     fun unzipFile(archiveFile: File, targetDir: File) {
         if (!targetDir.exists()) targetDir.mkdirs()
         val targetCanonical = targetDir.canonicalPath
@@ -201,11 +212,12 @@ object CompressionUtils {
 
         when {
             ext == "7z" -> {
-                SevenZFile.builder().setFile(archiveFile).get().use { sz ->
+                @Suppress("DEPRECATION")
+                SevenZFile(archiveFile).use { sz ->
                     val buffer = ByteArray(8192)
                     var entry = sz.nextEntry
                     while (entry != null) {
-                        if (entry.name.isNotBlank()) {
+                        if (!entry.name.isNullOrBlank()) {
                             val outFile = safeTarget(entry.name)
                             if (entry.isDirectory) {
                                 outFile.mkdirs()
@@ -226,8 +238,9 @@ object CompressionUtils {
             ext == "rar" -> {
                 Archive(archiveFile).use { rar ->
                     for (fh in rar.fileHeaders) {
-                        if (fh.fileName.isBlank()) continue
-                        val outFile = safeTarget(fh.fileName)
+                        val rawName = fh.fileName.orEmpty()
+                        if (rawName.isBlank()) continue
+                        val outFile = safeTarget(rawName)
                         if (fh.isDirectory) {
                             outFile.mkdirs()
                         } else {
@@ -285,6 +298,7 @@ object CompressionUtils {
             }
         }
     }
+
     fun extractSingleEntry(archiveFile: File, entryFullPath: String, targetDir: File): File {
         if (!targetDir.exists()) targetDir.mkdirs()
         val targetCanonical = targetDir.canonicalPath
@@ -298,11 +312,12 @@ object CompressionUtils {
         val ext = archiveFile.extension.lowercase()
         when {
             ext == "7z" -> {
-                SevenZFile.builder().setFile(archiveFile).get().use { sz ->
+                @Suppress("DEPRECATION")
+                SevenZFile(archiveFile).use { sz ->
                     val buffer = ByteArray(8192)
                     var entry = sz.nextEntry
                     while (entry != null) {
-                        val normalized = entry.name.replace('\\', '/').trim('/')
+                        val normalized = entry.name.orEmpty().replace('\\', '/').trim('/')
                         if (normalized == entryFullPath && !entry.isDirectory) {
                             BufferedOutputStream(FileOutputStream(outFile)).use { out ->
                                 var len: Int
@@ -319,7 +334,7 @@ object CompressionUtils {
             ext == "rar" -> {
                 Archive(archiveFile).use { rar ->
                     for (fh in rar.fileHeaders) {
-                        val normalized = fh.fileName.replace('\\', '/').trim('/')
+                        val normalized = fh.fileName.orEmpty().replace('\\', '/').trim('/')
                         if (normalized == entryFullPath && !fh.isDirectory) {
                             BufferedOutputStream(FileOutputStream(outFile)).use { out ->
                                 rar.extractFile(fh, out)
@@ -485,6 +500,7 @@ object CompressionUtils {
         }
         return records
     }
+
     private fun readLe32(buf: ByteArray, offset: Int): Long {
         return (buf[offset].toLong() and 0xFF) or
             ((buf[offset + 1].toLong() and 0xFF) shl 8) or
