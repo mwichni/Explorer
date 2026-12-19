@@ -182,7 +182,8 @@ fun SelectionActionBar(
     onDeleteSelected: () -> Unit,
     onCompressSelected: () -> Unit,
     onRenameSingle: () -> Unit,
-    onPropertiesSingle: () -> Unit
+    onPropertiesSingle: () -> Unit,
+    onOpenNewWindowSingle: () -> Unit
 ) {
     var moreMenu by remember { mutableStateOf(false) }
 
@@ -227,17 +228,16 @@ fun SelectionActionBar(
                     }
                     DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
                         DropdownMenuItem(
+                            text = { Text("Otwórz w nowym oknie") },
+                            onClick = { moreMenu = false; onOpenNewWindowSingle() }
+                        )
+                        DropdownMenuItem(
                             text = { Text("Zmień nazwę") },
                             onClick = { moreMenu = false; onRenameSingle() }
                         )
                         DropdownMenuItem(
                             text = { Text("Właściwości") },
-                            onClick = { moreMenu = false; onPropertiesSingle()
-                        DropdownMenuItem(
-                        text = { Text("Otwórz w nowym oknie") },
-                        onClick = { moreMenu = false; onOpenNewWindowSingle() }
-                    )
-                    }
+                            onClick = { moreMenu = false; onPropertiesSingle() }
                         )
                     }
                 }

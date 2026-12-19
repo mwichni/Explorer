@@ -474,9 +474,9 @@ fun MainBrowserScreen(
         ImageViewerDialog(initialFile = file, onDismiss = { imageFileToView = null })
     }
 
-    archiveFileToView?.let { file ->
+        archiveFileToView?.let { file ->
         ZipViewerDialog(
-            zipFile = file,
+            file = file,
             onDismiss = { archiveFileToView = null },
             onExtracted = { refreshTrigger++ }
         )

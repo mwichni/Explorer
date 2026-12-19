@@ -1,13 +1,24 @@
 package com.example.explorer.ui
 
-import androidx.compose.ui.graphics.asImageBitmap
-
+import android.graphics.BitmapFactory
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
+import android.widget.Toast
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -39,19 +50,13 @@ fun CreateNewDialog(
             TextButton(
                 onClick = {
                     val trimmed = name.trim()
-                    if (trimmed.isNotEmpty()) {
-                        onConfirm(trimmed)
-                    }
+                    if (trimmed.isNotEmpty()) onConfirm(trimmed)
                 },
                 enabled = name.trim().isNotEmpty()
-            ) {
-                Text("Utwórz")
-            }
+            ) { Text("Utwórz") }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Anuluj")
-            }
+            TextButton(onClick = onDismiss) { Text("Anuluj") }
         }
     )
 }
@@ -80,19 +85,13 @@ fun RenameDialog(
             TextButton(
                 onClick = {
                     val trimmed = newName.trim()
-                    if (trimmed.isNotEmpty() && trimmed != currentName) {
-                        onConfirm(trimmed)
-                    }
+                    if (trimmed.isNotEmpty() && trimmed != currentName) onConfirm(trimmed)
                 },
                 enabled = newName.trim().isNotEmpty() && newName.trim() != currentName
-            ) {
-                Text("Zapisz")
-            }
+            ) { Text("Zapisz") }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Anuluj")
-            }
+            TextButton(onClick = onDismiss) { Text("Anuluj") }
         }
     )
 }
@@ -118,9 +117,7 @@ fun DeleteConfirmDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Anuluj")
-            }
+            TextButton(onClick = onDismiss) { Text("Anuluj") }
         }
     )
 }
@@ -165,9 +162,7 @@ fun FilePropertiesDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Zamknij")
-            }
+            TextButton(onClick = onDismiss) { Text("Zamknij") }
         }
     )
 }
@@ -181,10 +176,7 @@ private fun PropertyRow(label: String, value: String) {
             color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.Bold
         )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium
-        )
+        Text(text = value, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -218,41 +210,40 @@ fun CompressZipDialog(
                     }
                 },
                 enabled = archiveName.trim().isNotEmpty()
-            ) {
-                Text("Kompresuj")
-            }
+            ) { Text("Kompresuj") }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Anuluj")
-            }
+            TextButton(onClick = onDismiss) { Text("Anuluj") }
         }
     )
 }
-
 @Composable
 fun PdfViewerDialog(file: File, onDismiss: () -> Unit) {
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
     var currentPageIndex by remember { mutableIntStateOf(0) }
     var totalPages by remember { mutableIntStateOf(0) }
     var pageBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(file, currentPageIndex) {
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            var pfd: android.os.ParcelFileDescriptor? = null
-            var renderer: android.graphics.pdf.PdfRenderer? = null
+        withContext(Dispatchers.IO) {
+            var pfd: ParcelFileDescriptor? = null
+            var renderer: PdfRenderer? = null
             try {
-                pfd = android.os.ParcelFileDescriptor.open(file, android.os.ParcelFileDescriptor.MODE_READ_ONLY)
-                renderer = android.graphics.pdf.PdfRenderer(pfd)
+                pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                renderer = PdfRenderer(pfd)
                 totalPages = renderer.pageCount
 
                 if (totalPages > 0) {
                     val safeIndex = currentPageIndex.coerceIn(0, totalPages - 1)
                     val page = renderer.openPage(safeIndex)
-                    val bmp = android.graphics.Bitmap.createBitmap(page.width * 2, page.height * 2, android.graphics.Bitmap.Config.ARGB_8888)
+                    val bmp = android.graphics.Bitmap.createBitmap(
+                        page.width * 2,
+                        page.height * 2,
+                        android.graphics.Bitmap.Config.ARGB_8888
+                    )
                     bmp.eraseColor(android.graphics.Color.WHITE)
-                    page.render(bmp, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                     page.close()
                     pageBitmap = bmp
                 }
@@ -271,10 +262,10 @@ fun PdfViewerDialog(file: File, onDismiss: () -> Unit) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(text = file.name, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text(text = file.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (totalPages > 0) {
                         Text(
                             text = "Strona ${currentPageIndex + 1} z $totalPages",
@@ -293,13 +284,13 @@ fun PdfViewerDialog(file: File, onDismiss: () -> Unit) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 360.dp)
-                    .androidx.compose.foundation.background(androidx.compose.ui.graphics.Color.DarkGray),
-                contentAlignment = androidx.compose.ui.Alignment.Center
+                    .background(Color.DarkGray),
+                contentAlignment = Alignment.Center
             ) {
                 if (errorMsg != null) {
                     Text(text = errorMsg!!, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp))
                 } else if (pageBitmap != null) {
-                    androidx.compose.foundation.Image(
+                    Image(
                         bitmap = pageBitmap!!.asImageBitmap(),
                         contentDescription = "Strona PDF",
                         modifier = Modifier.fillMaxSize()
@@ -313,7 +304,7 @@ fun PdfViewerDialog(file: File, onDismiss: () -> Unit) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Row {
                     TextButton(enabled = currentPageIndex > 0, onClick = { currentPageIndex-- }) {
@@ -336,18 +327,17 @@ fun ImageViewerDialog(
     imageFiles: List<File> = emptyList(),
     onDismiss: () -> Unit
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
     val targetFile = initialFile ?: file ?: return
-    val bitmap = remember(targetFile) {
-        android.graphics.BitmapFactory.decodeFile(targetFile.absolutePath)
-    }
+    val bitmap = remember(targetFile) { BitmapFactory.decodeFile(targetFile.absolutePath) }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(targetFile.name, maxLines = 1, modifier = Modifier.weight(1f))
                 IconButton(onClick = { openInNewWindow(context, targetFile); onDismiss() }) {
@@ -358,7 +348,7 @@ fun ImageViewerDialog(
         text = {
             if (bitmap != null) {
                 val imageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
-                androidx.compose.foundation.Image(
+                Image(
                     bitmap = imageBitmap,
                     contentDescription = targetFile.name,
                     modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp)
@@ -379,7 +369,7 @@ fun TextEditorDialog(
     onDismiss: () -> Unit,
     onSaved: () -> Unit = {}
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
     var content by remember {
         mutableStateOf(
             try {
@@ -390,13 +380,14 @@ fun TextEditorDialog(
             }
         )
     }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(file.name, maxLines = 1, modifier = Modifier.weight(1f))
                 IconButton(onClick = { openInNewWindow(context, file); onDismiss() }) {
@@ -415,11 +406,11 @@ fun TextEditorDialog(
             TextButton(onClick = {
                 try {
                     file.writeText(content)
-                    android.widget.Toast.makeText(context, "Zapisano", android.widget.Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Zapisano", Toast.LENGTH_SHORT).show()
                     onSaved()
                     onDismiss()
                 } catch (e: Exception) {
-                    android.widget.Toast.makeText(context, "Błąd zapisu: ${e.message}", android.widget.Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Błąd zapisu: ${e.message}", Toast.LENGTH_SHORT).show()
                 }
             }) { Text("Zapisz") }
         },
