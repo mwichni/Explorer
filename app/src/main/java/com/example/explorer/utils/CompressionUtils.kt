@@ -132,24 +132,9 @@ object CompressionUtils {
                 }
             }
             ext == "rar" -> {
-                try {
-                    Archive(archiveFile).use { rar ->
-                        if (rar.isEncrypted) {
-                            throw Exception("Archiwum RAR jest zaszyfrowane hasłem")
-                        }
-                        for (fh in rar.fileHeaders) {
-                            val rawName = fh.fileName.orEmpty()
-                            if (rawName.isNotBlank()) {
-                                addPathWithParents(rawName, fh.isDirectory, fh.fullUnpackSize, fh.fullPackSize)
-                            }
-                        }
-                    }
-                } catch (e: Exception) {
-                    val msg = e.message?.takeIf { it.isNotBlank() }
-                        ?: "Format RAR5 lub uszkodzony nagłówek (użyj 'Otwórz za pomocą')"
-                    throw Exception(msg)
-                }
+                Rar5Helper.listEntries(archiveFile, ::addPathWithParents)
             }
+
             ext == "tar" || ext == "tgz" || archiveFile.name.endsWith(".tar.gz", ignoreCase = true) -> {
                 val baseStream: InputStream = BufferedInputStream(FileInputStream(archiveFile))
                 val unGzipped = if (ext == "tgz" || archiveFile.name.endsWith(".tar.gz", ignoreCase = true)) {
@@ -236,22 +221,9 @@ object CompressionUtils {
                 }
             }
             ext == "rar" -> {
-                Archive(archiveFile).use { rar ->
-                    for (fh in rar.fileHeaders) {
-                        val rawName = fh.fileName.orEmpty()
-                        if (rawName.isBlank()) continue
-                        val outFile = safeTarget(rawName)
-                        if (fh.isDirectory) {
-                            outFile.mkdirs()
-                        } else {
-                            outFile.parentFile?.mkdirs()
-                            BufferedOutputStream(FileOutputStream(outFile)).use { out ->
-                                rar.extractFile(fh, out)
-                            }
-                        }
-                    }
-                }
+                Rar5Helper.extractAll(archiveFile, ::safeTarget)
             }
+
             ext == "tar" || ext == "tgz" || archiveFile.name.endsWith(".tar.gz", ignoreCase = true) -> {
                 val baseStream: InputStream = BufferedInputStream(FileInputStream(archiveFile))
                 val unGzipped = if (ext == "tgz" || archiveFile.name.endsWith(".tar.gz", ignoreCase = true)) {
@@ -332,18 +304,11 @@ object CompressionUtils {
                 }
             }
             ext == "rar" -> {
-                Archive(archiveFile).use { rar ->
-                    for (fh in rar.fileHeaders) {
-                        val normalized = fh.fileName.orEmpty().replace('\\', '/').trim('/')
-                        if (normalized == entryFullPath && !fh.isDirectory) {
-                            BufferedOutputStream(FileOutputStream(outFile)).use { out ->
-                                rar.extractFile(fh, out)
-                            }
-                            return outFile
-                        }
-                    }
+                if (Rar5Helper.extractSingle(archiveFile, entryFullPath, outFile)) {
+                    return outFile
                 }
             }
+
             ext == "tar" || ext == "tgz" || archiveFile.name.endsWith(".tar.gz", ignoreCase = true) -> {
                 val baseStream: InputStream = BufferedInputStream(FileInputStream(archiveFile))
                 val unGzipped = if (ext == "tgz" || archiveFile.name.endsWith(".tar.gz", ignoreCase = true)) {
