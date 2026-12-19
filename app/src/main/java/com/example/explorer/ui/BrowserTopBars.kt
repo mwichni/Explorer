@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -56,11 +55,9 @@ fun StandardBrowserTopBar(
                 Icon(Icons.Default.Search, contentDescription = "Szukaj")
             }
             IconButton(onClick = onToggleView) {
-                Icon(
-                    imageVector = if (isGridView) Icons.AutoMirrored.Filled.ViewList else Icons.Default.GridView,
-                    contentDescription = "Zmień widok"
-                )
+                    ViewModeIcon(isGridView = isGridView, tint = LocalContentColor.current)
             }
+
             IconButton(onClick = onOpenNetwork) {
                 Icon(Icons.Default.WifiTethering, contentDescription = "Sieć i FTP")
             }

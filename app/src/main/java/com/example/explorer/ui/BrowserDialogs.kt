@@ -266,45 +266,36 @@ fun ImageViewerDialog(file: java.io.File, onDismiss: () -> Unit) {
 }
 
 @androidx.compose.runtime.Composable
-fun TextEditorDialog(file: java.io.File, onDismiss: () -> Unit, onSaved: () -> Unit = {}) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    var content by androidx.compose.runtime.remember {
-        androidx.compose.runtime.mutableStateOf(
-            try {
-                if (file.length() > 512 * 1024) "Plik jest zbyt duży do edycji w oknie (> 512 KB)"
-                else file.readText()
-            } catch (e: Exception) {
-                "Błąd odczytu: ${e.message}"
-            }
-        )
+fun ImageViewerDialog(
+    file: java.io.File? = null,
+    initialFile: java.io.File? = null,
+    imageFiles: List<java.io.File> = emptyList(),
+    onDismiss: () -> Unit
+) {
+    val targetFile = initialFile ?: file ?: return
+    val bitmap = androidx.compose.runtime.remember(targetFile) {
+        android.graphics.BitmapFactory.decodeFile(targetFile.absolutePath)
     }
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
-        title = { androidx.compose.material3.Text(file.name, maxLines = 1) },
+        title = { androidx.compose.material3.Text(targetFile.name, maxLines = 1) },
         text = {
-            androidx.compose.material3.OutlinedTextField(
-                value = content,
-                onValueChange = { content = it },
-                modifier = androidx.compose.ui.Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 200.dp, max = 380.dp)
-            )
-        },
-        confirmButton = {
-            androidx.compose.material3.TextButton(onClick = {
-                try {
-                    file.writeText(content)
-                    android.widget.Toast.makeText(context, "Zapisano", android.widget.Toast.LENGTH_SHORT).show()
-                    onSaved()
-                    onDismiss()
-                } catch (e: Exception) {
-                    android.widget.Toast.makeText(context, "Błąd zapisu: ${e.message}", android.widget.Toast.LENGTH_SHORT).show()
+            if (bitmap != null) {
+                val imageBitmap = androidx.compose.runtime.remember(bitmap) {
+                    androidx.compose.ui.graphics.asImageBitmap(bitmap)
                 }
-            }) {
-                androidx.compose.material3.Text("Zapisz")
+                androidx.compose.foundation.Image(
+                    bitmap = imageBitmap,
+                    contentDescription = targetFile.name,
+                    modifier = androidx.compose.ui.Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 400.dp)
+                )
+            } else {
+                androidx.compose.material3.Text("Nie można wczytać obrazu")
             }
         },
-        dismissButton = {
+        confirmButton = {
             androidx.compose.material3.TextButton(onClick = onDismiss) {
                 androidx.compose.material3.Text("Zamknij")
             }
