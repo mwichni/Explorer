@@ -7,7 +7,7 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.nio.charset.Charset
 import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
+import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 
 object CompressionUtils {
@@ -53,24 +53,27 @@ object CompressionUtils {
         val targetCanonicalPath = targetDir.canonicalPath
 
         try {
-            extractStream(zipFile, targetDir, targetCanonicalPath, Charsets.UTF_8)
+            extractWithZipFile(zipFile, targetDir, targetCanonicalPath, Charsets.UTF_8)
         } catch (e: IllegalArgumentException) {
-            extractStream(zipFile, targetDir, targetCanonicalPath, Charset.forName("CP852"))
+            extractWithZipFile(zipFile, targetDir, targetCanonicalPath, Charset.forName("CP852"))
         }
     }
 
-    private fun extractStream(
+    private fun extractWithZipFile(
         zipFile: File,
         targetDir: File,
         targetCanonicalPath: String,
         charset: Charset
     ) {
-        ZipInputStream(BufferedInputStream(FileInputStream(zipFile)), charset).use { zis ->
-            var entry = zis.nextEntry
+        ZipFile(zipFile, charset).use { zip ->
+            val entries = zip.entries()
             val buffer = ByteArray(8192)
 
-            while (entry != null) {
+            while (entries.hasMoreElements()) {
+                val entry = entries.nextElement()
                 val normalizedName = entry.name.replace('\\', '/')
+                if (normalizedName.isBlank()) continue
+
                 val newFile = File(targetDir, normalizedName)
 
                 if (!newFile.canonicalPath.startsWith(targetCanonicalPath + File.separator) &&
@@ -83,15 +86,15 @@ object CompressionUtils {
                     newFile.mkdirs()
                 } else {
                     newFile.parentFile?.mkdirs()
-                    BufferedOutputStream(FileOutputStream(newFile)).use { fos ->
-                        var len: Int
-                        while (zis.read(buffer).also { len = it } > 0) {
-                            fos.write(buffer, 0, len)
+                    zip.getInputStream(entry).use { input ->
+                        BufferedOutputStream(FileOutputStream(newFile)).use { output ->
+                            var len: Int
+                            while (input.read(buffer).also { len = it } > 0) {
+                                output.write(buffer, 0, len)
+                            }
                         }
                     }
                 }
-                zis.closeEntry()
-                entry = zis.nextEntry
             }
         }
     }
