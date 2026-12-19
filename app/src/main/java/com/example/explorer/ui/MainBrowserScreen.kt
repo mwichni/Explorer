@@ -1182,5 +1182,417 @@ fun searchRecursive(rootDir: File, query: String, coroutineContext: kotlin.corou
     }
     return resultList
 }
+@Composable
+fun ImageViewerDialog(file: File, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    var bitmap by remember(file.absolutePath) { mutableStateOf<Bitmap?>(null) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var isFullScreen by rememberSaveable { mutableStateOf(true) }
+    var scale by remember { mutableStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+
+    val state = rememberTransformableState { zoomChange, offsetChange, _ ->
+        scale = (scale * zoomChange).coerceIn(1f, 5f)
+        offset = if (scale > 1f) offset + offsetChange else Offset.Zero
+    }
+
+    LaunchedEffect(file) {
+        withContext(Dispatchers.IO) {
+            try {
+                val decoded = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    val source = ImageDecoder.createSource(file)
+                    ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                        val maxDim = 2048
+                        val w = info.size.width
+                        val h = info.size.height
+                        if (w > maxDim || h > maxDim) {
+                            val ratio = maxDim.toFloat() / maxOf(w, h).toFloat()
+                            decoder.setTargetSize((w * ratio).toInt(), (h * ratio).toInt())
+                        }
+                    }
+                } else {
+                    android.graphics.BitmapFactory.decodeFile(file.absolutePath)
+                }
+                bitmap = decoded
+            } catch (e: Exception) {
+                errorMsg = "Błąd wczytywania zdjęcia: ${e.localizedMessage}"
+            }
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = if (isFullScreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth(0.92f).fillMaxHeight(0.75f),
+            shape = if (isFullScreen) RectangleShape else RoundedCornerShape(24.dp),
+            color = Color.Black
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color.Black.copy(alpha = 0.7f))
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.ArrowBack, contentDescription = "Zamknij", tint = Color.White)
+                    }
+                    Text(
+                        text = file.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = { isFullScreen = !isFullScreen }) {
+                        FullScreenToggleIcon(isFullScreen = isFullScreen, tint = Color.White)
+                    }
+                    IconButton(onClick = { openInNewWindow(context, file) }) {
+                        OpenNewWindowIcon(tint = Color.White)
+                    }
+                    IconButton(onClick = { openFileWith(context, file) }) {
+                        Icon(Icons.Default.Share, contentDescription = "Otwórz za pomocą", tint = Color.White)
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .transformable(state = state),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (errorMsg != null) {
+                        Text(text = errorMsg!!, color = MaterialTheme.colorScheme.error)
+                    } else if (bitmap != null) {
+                        Image(
+                            bitmap = bitmap!!.asImageBitmap(),
+                            contentDescription = file.name,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer(
+                                    scaleX = scale,
+                                    scaleY = scale,
+                                    translationX = offset.x,
+                                    translationY = offset.y
+                                )
+                        )
+                    } else {
+                        CircularProgressIndicator(color = Color.White)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun TextEditorDialog(file: File, onDismiss: () -> Unit, onSaved: () -> Unit) {
+    val context = LocalContext.current
+    var content by rememberSaveable(file.absolutePath) { mutableStateOf("Wczytywanie...") }
+    var isLoaded by rememberSaveable(file.absolutePath) { mutableStateOf(false) }
+    var isFullScreen by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(file) {
+        if (!isLoaded) {
+            withContext(Dispatchers.IO) {
+                try {
+                    content = if (file.length() > 200 * 1024) {
+                        file.readText().take(200 * 1024) + "\n\n... [Plik ucięty - powyżej 200 KB]"
+                    } else {
+                        file.readText()
+                    }
+                    isLoaded = true
+                } catch (e: Exception) {
+                    content = "Błąd odczytu pliku: ${e.localizedMessage}"
+                }
+            }
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = if (isFullScreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth(0.92f).fillMaxHeight(0.75f),
+            shape = if (isFullScreen) RectangleShape else RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .imePadding()
+                    .padding(16.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = file.name,
+                        style = MaterialTheme.typography.titleLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = { isFullScreen = !isFullScreen }) {
+                        FullScreenToggleIcon(isFullScreen = isFullScreen, tint = MaterialTheme.colorScheme.onSurface)
+                    }
+                    IconButton(onClick = { openInNewWindow(context, file) }) {
+                        OpenNewWindowIcon(tint = MaterialTheme.colorScheme.onSurface)
+                    }
+                    IconButton(onClick = { openFileWith(context, file) }) {
+                        Icon(Icons.Default.Share, contentDescription = "Otwórz za pomocą")
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                OutlinedTextField(
+                    value = content,
+                    onValueChange = { if (isLoaded) content = it },
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    textStyle = TextStyle(fontFamily = FontFamily.Monospace)
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onDismiss) { Text("Zamknij") }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        enabled = isLoaded,
+                        onClick = {
+                            scope.launch(Dispatchers.IO) {
+                                try {
+                                    file.writeText(content)
+                                    withContext(Dispatchers.Main) { onSaved(); onDismiss() }
+                                } catch (e: Exception) {
+                                    e.printStackTrace()
+                                }
+                            }
+                        }
+                    ) { Text("Zapisz") }
+                }
+            }
+        }
+    }
+}
+@Composable
+fun PdfViewerDialog(file: File, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    var currentPageIndex by rememberSaveable(file.absolutePath) { mutableStateOf(0) }
+    var totalPages by remember { mutableStateOf(0) }
+    var pageBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var isFullScreen by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(file, currentPageIndex) {
+        withContext(Dispatchers.IO) {
+            var pfd: ParcelFileDescriptor? = null
+            var renderer: PdfRenderer? = null
+            try {
+                pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                renderer = PdfRenderer(pfd)
+                totalPages = renderer.pageCount
+
+                if (totalPages > 0) {
+                    val safeIndex = currentPageIndex.coerceIn(0, totalPages - 1)
+                    val page = renderer.openPage(safeIndex)
+                    val bmp = Bitmap.createBitmap(page.width * 2, page.height * 2, Bitmap.Config.ARGB_8888)
+                    bmp.eraseColor(android.graphics.Color.WHITE)
+                    page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    page.close()
+                    pageBitmap = bmp
+                }
+            } catch (e: Exception) {
+                errorMsg = "Nie można otworzyć PDF: ${e.localizedMessage}"
+            } finally {
+                try { renderer?.close() } catch (_: Exception) {}
+                try { pfd?.close() } catch (_: Exception) {}
+            }
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = if (isFullScreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth(0.92f).fillMaxHeight(0.80f),
+            shape = if (isFullScreen) RectangleShape else RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = file.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (totalPages > 0) {
+                            Text(
+                                text = "Strona ${currentPageIndex + 1} z $totalPages",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    IconButton(onClick = { isFullScreen = !isFullScreen }) {
+                        FullScreenToggleIcon(isFullScreen = isFullScreen, tint = MaterialTheme.colorScheme.onSurface)
+                    }
+                    IconButton(onClick = { openInNewWindow(context, file) }) {
+                        OpenNewWindowIcon(tint = MaterialTheme.colorScheme.onSurface)
+                    }
+                    IconButton(onClick = { openFileWith(context, file) }) {
+                        Icon(Icons.Default.Share, contentDescription = "Otwórz za pomocą")
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .background(Color.DarkGray, RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (errorMsg != null) {
+                        Text(text = errorMsg!!, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp))
+                    } else if (pageBitmap != null) {
+                        Image(
+                            bitmap = pageBitmap!!.asImageBitmap(),
+                            contentDescription = "Strona PDF",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        CircularProgressIndicator()
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row {
+                        TextButton(
+                            enabled = currentPageIndex > 0,
+                            onClick = { currentPageIndex-- }
+                        ) { Text("< Poprzednia") }
+
+                        TextButton(
+                            enabled = currentPageIndex < totalPages - 1,
+                            onClick = { currentPageIndex++ }
+                        ) { Text("Następna >") }
+                    }
+                    TextButton(onClick = onDismiss) { Text("Zamknij") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun FullScreenToggleIcon(isFullScreen: Boolean, tint: Color) {
+    Canvas(modifier = Modifier.size(20.dp)) {
+        val w = size.width
+        val h = size.height
+        val len = w * 0.28f
+        val stroke = 3.5f
+        if (!isFullScreen) {
+            drawLine(tint, Offset(0f, 0f), Offset(len, 0f), stroke)
+            drawLine(tint, Offset(0f, 0f), Offset(0f, len), stroke)
+            drawLine(tint, Offset(w, 0f), Offset(w - len, 0f), stroke)
+            drawLine(tint, Offset(w, 0f), Offset(w, len), stroke)
+            drawLine(tint, Offset(0f, h), Offset(len, h), stroke)
+            drawLine(tint, Offset(0f, h), Offset(0f, h - len), stroke)
+            drawLine(tint, Offset(w, h), Offset(w - len, h), stroke)
+            drawLine(tint, Offset(w, h), Offset(w, h - len), stroke)
+        } else {
+            drawLine(tint, Offset(len, 0f), Offset(len, len), stroke)
+            drawLine(tint, Offset(0f, len), Offset(len, len), stroke)
+            drawLine(tint, Offset(w - len, 0f), Offset(w - len, len), stroke)
+            drawLine(tint, Offset(w, len), Offset(w - len, len), stroke)
+            drawLine(tint, Offset(len, h), Offset(len, h - len), stroke)
+            drawLine(tint, Offset(0f, h - len), Offset(len, h - len), stroke)
+            drawLine(tint, Offset(w - len, h), Offset(w - len, h - len), stroke)
+            drawLine(tint, Offset(w, h - len), Offset(w - len, h - len), stroke)
+        }
+    }
+}
+
+@Composable
+fun OpenNewWindowIcon(tint: Color) {
+    Canvas(modifier = Modifier.size(20.dp)) {
+        val w = size.width
+        val h = size.height
+        val stroke = 3.5f
+        drawRect(tint, Offset(w * 0.1f, h * 0.25f), Size(w * 0.65f, h * 0.65f), style = Stroke(width = stroke))
+        drawLine(tint, Offset(w * 0.45f, h * 0.55f), Offset(w * 0.9f, h * 0.1f), stroke)
+        drawLine(tint, Offset(w * 0.6f, h * 0.1f), Offset(w * 0.9f, h * 0.1f), stroke)
+        drawLine(tint, Offset(w * 0.9f, h * 0.1f), Offset(w * 0.9f, h * 0.4f), stroke)
+    }
+}
+
+@Composable
+fun FilePropertiesDialog(file: File, onDismiss: () -> Unit) {
+    val dateFormat = remember { SimpleDateFormat("dd.MM.yyyy HH:mm:ss", Locale.getDefault()) }
+    val modifiedDate = remember(file) { dateFormat.format(Date(file.lastModified())) }
+    val sizeText = remember(file) {
+        if (file.isDirectory) {
+            val count = file.listFiles()?.size ?: 0
+            "Folder ($count elementów)"
+        } else {
+            "${formatFileSize(file.length())} (${file.length()} B)"
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Właściwości") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("Nazwa: ${file.name}", style = MaterialTheme.typography.bodyMedium)
+                Text("Ścieżka: ${file.absolutePath}", style = MaterialTheme.typography.bodySmall)
+                Text("Rozmiar: $sizeText", style = MaterialTheme.typography.bodyMedium)
+                Text("Zmodyfikowano: $modifiedDate", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "Uprawnienia: ${if (file.canRead()) "Odczyt " else ""}${if (file.canWrite()) "Zapis" else ""}",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } }
+    )
+}
 
 
