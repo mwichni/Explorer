@@ -587,7 +587,7 @@ fun MainBrowserScreen(
                         },
                         dismissButton = { TextButton(onClick = { zipFileNameToUnzip = null }) { Text("Anuluj") } }
                     )
-                }
+                }}
 
                 imageFilePathToView?.let { path ->
                     ImageViewerDialog(
