@@ -1,1408 +1,447 @@
 package com.example.explorer.ui
 
-import android.graphics.Bitmap
-import android.graphics.ImageDecoder
-import android.graphics.pdf.PdfRenderer
 import android.net.Uri
-import android.os.Build
-import android.os.ParcelFileDescriptor
+import android.os.Environment
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.rememberTransformableState
-import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.listSaver
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.example.explorer.data.FileItem
-import com.example.explorer.repository.FileRepository
 import com.example.explorer.utils.CompressionUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
-data class ClipboardData(val sourcePaths: List<String>, val mode: ClipboardMode)
-enum class ClipboardMode { COPY, CUT }
-enum class SortType { NAME, SIZE, DATE }
-
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MainBrowserScreen(
-    rootPath: String,
-    currentPath: String,
-    canGoBack: Boolean,
-    onNavigateTo: (String) -> Unit,
-    onGoBack: () -> Unit,
-    repository: FileRepository,
-    onVideoClick: (Uri) -> Unit
+    onOpenNetwork: (File) -> Unit,
+    onOpenFile: (File) -> Unit
 ) {
     val context = LocalContext.current
-
-    var rawFileItems by remember { mutableStateOf<List<FileItem>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(true) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-
-    var refreshTrigger by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
-    var clipboard by remember { mutableStateOf<ClipboardData?>(null) }
+    val rootDir = remember { Environment.getExternalStorageDirectory() }
 
-    var isSearching by rememberSaveable { mutableStateOf(false) }
-    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var currentDir by remember { mutableStateOf(rootDir) }
+    var fileList by remember { mutableStateOf<List<FileItem>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(false) }
 
-    var isGridView by rememberSaveable { mutableStateOf(false) }
-    var showHiddenFiles by rememberSaveable { mutableStateOf(false) }
-    var sortType by rememberSaveable { mutableStateOf(SortType.NAME) }
-    var showSortMenu by rememberSaveable { mutableStateOf(false) }
-    var showNewFolderDialog by rememberSaveable { mutableStateOf(false) }
-    var newFolderName by rememberSaveable { mutableStateOf("") }
-    var showNewFileDialog by rememberSaveable { mutableStateOf(false) }
-    var newFileName by rememberSaveable { mutableStateOf("") }
+    var isGridView by remember { mutableStateOf(false) }
+    var showHidden by remember { mutableStateOf(false) }
+    var sortBy by remember { mutableStateOf("NAME_ASC") }
+    var isSearching by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
 
-    val selectedPaths = rememberSaveable(
-        saver = listSaver(
-            save = { it.toList() },
-            restore = { mutableStateListOf(*it.toTypedArray()) }
-        )
-    ) { mutableStateListOf<String>() }
-    val isSelectionMode = selectedPaths.isNotEmpty()
-    var showBatchDeleteDialog by rememberSaveable { mutableStateOf(false) }
-    var showZipDialog by rememberSaveable { mutableStateOf(false) }
-    var newZipName by rememberSaveable { mutableStateOf("") }
+    var selectedPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var clipboardFiles by remember { mutableStateOf<List<File>>(emptyList()) }
+    var isCutOperation by remember { mutableStateOf(false) }
 
-    LaunchedEffect(currentPath, searchQuery, refreshTrigger, showHiddenFiles) {
+    var showCreateDialog by remember { mutableStateOf<Boolean?>(null) }
+    var renameTarget by remember { mutableStateOf<File?>(null) }
+    var propertiesTarget by remember { mutableStateOf<File?>(null) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showCompressDialog by remember { mutableStateOf(false) }
+    var refreshTrigger by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(currentDir, showHidden, sortBy, searchQuery, refreshTrigger) {
         isLoading = true
-        errorMessage = null
-        try {
-            if (searchQuery.trim().isNotEmpty()) {
-                kotlinx.coroutines.delay(500)
-            }
-            val result = withContext(Dispatchers.IO) {
-                if (searchQuery.trim().isEmpty()) {
-                    repository.getFiles(currentPath, showHiddenFiles)
-                } else {
-                    searchRecursive(File(rootPath), searchQuery, showHiddenFiles, coroutineContext)
+        val loaded = withContext(Dispatchers.IO) {
+            val rawFiles = currentDir.listFiles() ?: emptyArray()
+            rawFiles
+                .filter { file ->
+                    (showHidden || !file.name.startsWith(".")) &&
+                        (searchQuery.isBlank() || file.name.contains(searchQuery, ignoreCase = true))
                 }
-            }
-            rawFileItems = result
-        } catch (e: kotlinx.coroutines.CancellationException) {
-        } catch (e: Exception) {
-            errorMessage = e.localizedMessage ?: "Błąd odczytu"
-        } finally {
-            isLoading = false
+                .map { file ->
+                    FileItem(
+                        name = file.name,
+                        uri = Uri.fromFile(file),
+                        isDirectory = file.isDirectory,
+                        size = if (file.isDirectory) 0L else file.length(),
+                        lastModified = file.lastModified()
+                    )
+                }
+                .sortedWith(
+                    compareBy<FileItem> { !it.isDirectory }.then(
+                        when (sortBy) {
+                            "NAME_DESC" -> compareByDescending { it.name.lowercase() }
+                            "SIZE_DESC" -> compareByDescending { it.size }
+                            "DATE_DESC" -> compareByDescending { it.lastModified }
+                            else -> compareBy { it.name.lowercase() }
+                        }
+                    )
+                )
         }
+        fileList = loaded
+        isLoading = false
     }
 
-    val fileItems = remember(rawFileItems, sortType) {
-        when (sortType) {
-            SortType.NAME -> rawFileItems.sortedWith(compareBy<FileItem> { !it.isDirectory }.thenBy { it.name.lowercase() })
-            SortType.SIZE -> rawFileItems.sortedWith(compareBy<FileItem> { !it.isDirectory }.thenByDescending { it.size })
-            SortType.DATE -> rawFileItems.sortedWith(compareBy<FileItem> { !it.isDirectory }.thenByDescending { it.lastModified })
-        }
-    }
-
-    BackHandler(enabled = canGoBack || isSearching || isSelectionMode) {
+    BackHandler(enabled = isSearching || selectedPaths.isNotEmpty() || currentDir.absolutePath != rootDir.absolutePath) {
         when {
-            isSelectionMode -> selectedPaths.clear()
-            isSearching -> { isSearching = false; searchQuery = "" }
-            else -> {
-                selectedPaths.clear()
-                onGoBack()
+            isSearching -> {
+                isSearching = false
+                searchQuery = ""
+            }
+            selectedPaths.isNotEmpty() -> {
+                selectedPaths = emptySet()
+            }
+            currentDir.parentFile != null && currentDir.absolutePath != rootDir.absolutePath -> {
+                currentDir = currentDir.parentFile!!
             }
         }
-    }
-
-    val breadcrumbSegments = remember(currentPath, rootPath) {
-        val segments = mutableListOf<Pair<String, String>>()
-        segments.add(Pair("Pamięć wewnętrzna", rootPath))
-        if (currentPath != rootPath) {
-            val relativePath = currentPath.removePrefix(rootPath).trim('/')
-            if (relativePath.isNotEmpty()) {
-                val parts = relativePath.split("/")
-                var accumulatedPath = rootPath
-                for (part in parts) {
-                    accumulatedPath = "$accumulatedPath/$part"
-                    segments.add(Pair(part, accumulatedPath))
-                }
-            }
-        }
-        segments
     }
     Scaffold(
         topBar = {
-            if (isSelectionMode) {
-                TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        titleContentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                    ),
-                    title = {
-                        Text(
-                            text = "${selectedPaths.size}/${fileItems.size}",
-                            style = MaterialTheme.typography.titleLarge
+            Column {
+                when {
+                    selectedPaths.isNotEmpty() -> {
+                        SelectionTopBar(
+                            selectedCount = selectedPaths.size,
+                            onClearSelection = { selectedPaths = emptySet() },
+                            onSelectAll = { selectedPaths = fileList.mapNotNull { it.uri.path }.toSet() },
+                            onCopySelected = {
+                                clipboardFiles = selectedPaths.map { File(it) }
+                                isCutOperation = false
+                                selectedPaths = emptySet()
+                                Toast.makeText(context, "Skopiowano do schowka (${clipboardFiles.size})", Toast.LENGTH_SHORT).show()
+                            },
+                            onCutSelected = {
+                                clipboardFiles = selectedPaths.map { File(it) }
+                                isCutOperation = true
+                                selectedPaths = emptySet()
+                                Toast.makeText(context, "Wycięto do schowka (${clipboardFiles.size})", Toast.LENGTH_SHORT).show()
+                            },
+                            onDeleteSelected = { showDeleteConfirm = true },
+                            onCompressSelected = { showCompressDialog = true }
                         )
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = { selectedPaths.clear() }) {
-                            Icon(Icons.Default.Close, contentDescription = "Anuluj")
-                        }
-                    },
-                    actions = {
-                        IconButton(onClick = {
-                            if (selectedPaths.size == fileItems.size) {
-                                selectedPaths.clear()
-                            } else {
-                                selectedPaths.clear()
-                                selectedPaths.addAll(fileItems.map { "$currentPath/${it.name}" })
-                            }
-                        }) {
-                            Icon(Icons.Default.CheckCircle, contentDescription = "Zaznacz wszystko")
-                        }
-                        IconButton(onClick = {
-                            val allPaths = fileItems.map { "$currentPath/${it.name}" }
-                            val inverted = allPaths.filter { !selectedPaths.contains(it) }
-                            selectedPaths.clear()
-                            selectedPaths.addAll(inverted)
-                        }) {
-                            InvertSelectionIcon(tint = MaterialTheme.colorScheme.onSecondaryContainer)
-                        }
                     }
-                )
-            } else {
-                TopAppBar(
-                    title = {
-                        if (isSearching) {
-                            TextField(
-                                value = searchQuery,
-                                onValueChange = { searchQuery = it },
-                                placeholder = { Text("Szukaj...") },
-                                singleLine = true,
-                                colors = TextFieldDefaults.colors(
-                                    focusedContainerColor = Color.Transparent,
-                                    unfocusedContainerColor = Color.Transparent
-                                ),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        } else {
-                            LazyRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                items(breadcrumbSegments.size) { index ->
-                                    val (name, fullPath) = breadcrumbSegments[index]
-                                    val isLast = index == breadcrumbSegments.size - 1
-                                    Text(
-                                        text = name,
-                                        style = if (isLast) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
-                                        color = if (isLast) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier
-                                            .clickable(!isLast) {
-                                                selectedPaths.clear()
-                                                onNavigateTo(fullPath)
-                                            }
-                                            .padding(vertical = 4.dp, horizontal = 2.dp)
-                                    )
-                                    if (!isLast) {
-                                        Text(
-                                            text = " > ",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
+                    isSearching -> {
+                        SearchTopBar(
+                            query = searchQuery,
+                            onQueryChange = { searchQuery = it },
+                            onCloseSearch = {
+                                isSearching = false
+                                searchQuery = ""
                             }
-                        }
-                    },
-                    navigationIcon = {
-                        if (canGoBack || isSearching) {
-                            IconButton(onClick = {
-                                if (isSearching) {
-                                    isSearching = false; searchQuery = ""
-                                } else {
-                                    selectedPaths.clear(); onGoBack()
-                                }
-                            }) { Icon(Icons.Default.ArrowBack, contentDescription = "Wstecz") }
-                        }
-                    },
-                    actions = {
-                        if (isSearching) {
-                            IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Default.Close, contentDescription = "Wyczyść")
-                            }
-                        } else {
-                            IconButton(onClick = { isSearching = true }) {
-                                Icon(Icons.Default.Search, contentDescription = "Szukaj")
-                            }
-                            IconButton(onClick = { isGridView = !isGridView }) {
-                                ViewModeIcon(isGridView = isGridView, tint = MaterialTheme.colorScheme.onSurface)
-                            }
-                            Box {
-                                IconButton(onClick = { showSortMenu = true }) {
-                                    Icon(Icons.Default.MoreVert, contentDescription = "Więcej")
-                                }
-                                DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
-                                    DropdownMenuItem(
-                                        text = { Text("Nowy folder") },
-                                        onClick = { newFolderName = ""; showNewFolderDialog = true; showSortMenu = false }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Nowy plik") },
-                                        onClick = { newFileName = "nowy_plik.txt"; showNewFileDialog = true; showSortMenu = false }
-                                    )
-                                    HorizontalDivider()
-                                    DropdownMenuItem(
-                                        text = { Text("Sortuj: Nazwa") },
-                                        onClick = { sortType = SortType.NAME; showSortMenu = false }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Sortuj: Rozmiar") },
-                                        onClick = { sortType = SortType.SIZE; showSortMenu = false }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Sortuj: Data") },
-                                        onClick = { sortType = SortType.DATE; showSortMenu = false }
-                                    )
-                                    HorizontalDivider()
-                                    DropdownMenuItem(
-                                        text = { Text(if (showHiddenFiles) "Ukryj pliki z kropką" else "Pokaż ukryte pliki") },
-                                        onClick = { showHiddenFiles = !showHiddenFiles; showSortMenu = false }
-                                    )
-                                }
-                            }
-                        }
+                        )
+                    }
+                    else -> {
+                        StandardBrowserTopBar(
+                            currentDirName = if (currentDir == rootDir) "Pamięć wewnętrzna" else currentDir.name,
+                            canNavigateUp = currentDir.absolutePath != rootDir.absolutePath,
+                            isGridView = isGridView,
+                            showHidden = showHidden,
+                            onNavigateUp = { currentDir.parentFile?.let { currentDir = it } },
+                            onToggleView = { isGridView = !isGridView },
+                            onStartSearch = { isSearching = true },
+                            onOpenNetwork = { onOpenNetwork(currentDir) },
+                            onToggleHidden = { showHidden = !showHidden },
+                            onSortSelected = { sortBy = it },
+                            onCreateFolder = { showCreateDialog = true },
+                            onCreateFile = { showCreateDialog = false }
+                        )
+                    }
+                }
+                BreadcrumbBar(
+                    currentDir = currentDir,
+                    rootDir = rootDir,
+                    onNavigateTo = {
+                        selectedPaths = emptySet()
+                        currentDir = it
                     }
                 )
             }
         },
         bottomBar = {
-            if (isSelectionMode) {
-                SelectionBottomBar(
-                    selectedPaths = selectedPaths.toList(),
-                    currentPath = currentPath,
-                    repository = repository,
-                    onClearSelection = { selectedPaths.clear() },
-                    onCopy = {
-                        clipboard = ClipboardData(selectedPaths.toList(), ClipboardMode.COPY)
-                        selectedPaths.clear()
-                    },
-                    onCut = {
-                        clipboard = ClipboardData(selectedPaths.toList(), ClipboardMode.CUT)
-                        selectedPaths.clear()
-                    },
-                    onOpenZipDialog = {
-                        newZipName = if (selectedPaths.size == 1) {
-                            File(selectedPaths.first()).nameWithoutExtension + ".zip"
-                        } else {
-                            "Archiwum.zip"
-                        }
-                        showZipDialog = true
-                    },
-                    onOpenBatchDeleteDialog = { showBatchDeleteDialog = true },
-                    onRefresh = { refreshTrigger++ }
-                )
-            }
-        },
-        floatingActionButton = {
-            clipboard?.let { data ->
-                ExtendedFloatingActionButton(
-                    text = {
-                        val countText = if (data.sourcePaths.size > 1) " (${data.sourcePaths.size})" else ""
-                        Text(if (data.mode == ClipboardMode.COPY) "Wklej$countText" else "Przenieś$countText")
-                    },
-                    icon = { Icon(Icons.Default.Check, contentDescription = "Wklej") },
-                    onClick = {
-                        scope.launch {
-                            isLoading = true
-                            withContext(Dispatchers.IO) {
-                                try {
-                                    for (path in data.sourcePaths) {
-                                        val sourceFile = File(path)
-                                        val targetFile = File(currentPath, sourceFile.name)
-                                        if (sourceFile.exists() && sourceFile.absolutePath != targetFile.absolutePath) {
-                                            if (data.mode == ClipboardMode.COPY) {
-                                                sourceFile.copyRecursively(targetFile, overwrite = true)
-                                            } else {
-                                                val moved = sourceFile.renameTo(targetFile)
-                                                if (!moved) {
-                                                    sourceFile.copyRecursively(targetFile, overwrite = true)
-                                                    sourceFile.deleteRecursively()
-                                                }
-                                            }
-                                        }
-                                    }
-                                    clipboard = null
-                                } catch (e: Exception) {
-                                    e.printStackTrace()
-                                }
-                            }
-                            refreshTrigger++
-                            isLoading = false
-                        }
-                    },
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-            }
-        }
-    ) { paddingValues ->
-        var zipFileNameToUnzip by rememberSaveable { mutableStateOf<String?>(null) }
-        var textFilePathToEdit by rememberSaveable { mutableStateOf<String?>(null) }
-        var pdfFilePathToView by rememberSaveable { mutableStateOf<String?>(null) }
-        var imageFilePathToView by rememberSaveable { mutableStateOf<String?>(null) }
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = paddingValues.calculateTopPadding(), bottom = paddingValues.calculateBottomPadding())
-        ) {
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                if (isLoading) {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
-                    }
-                } else if (errorMessage != null) {
-                    Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                        Text(text = errorMessage!!, color = MaterialTheme.colorScheme.error)
-                    }
-                } else if (fileItems.isEmpty()) {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(
-                            text = if (isSearching) "Nie znaleziono plików" else "Ten folder jest pusty",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    }
-                } else {
-                    FileListView(
-                        fileItems = fileItems,
-                        currentPath = currentPath,
-                        isGridView = isGridView,
-                        repository = repository,
-                        selectedPaths = selectedPaths,
-                        onToggleSelection = { fullPath ->
-                            if (selectedPaths.contains(fullPath)) selectedPaths.remove(fullPath)
-                            else selectedPaths.add(fullPath)
-                        },
-                        onRefresh = { refreshTrigger++ },
-                        onClipboardAction = { source, mode -> clipboard = ClipboardData(listOf(source), mode) },
-                        onZipSingle = { fullPath ->
-                            selectedPaths.clear()
-                            selectedPaths.add(fullPath)
-                            newZipName = File(fullPath).nameWithoutExtension + ".zip"
-                            showZipDialog = true
-                        },
-                        onUnzipSingle = { item -> zipFileNameToUnzip = item.name },
-                        onItemClick = { item ->
-                            val fullPath = if (isSearching && item.uri.path != null) {
-                                item.uri.path!!
-                            } else {
-                                "$currentPath/${item.name}"
-                            }
-                            if (isSearching) {
-                                isSearching = false; searchQuery = ""
-                            }
-                            val ext = item.name.substringAfterLast('.', "").lowercase()
-                            when {
-                                item.isDirectory -> {
-                                    selectedPaths.clear()
-                                    onNavigateTo(fullPath)
-                                }
-                                CompressionUtils.isArchiveFile(item.name) -> zipFileNameToUnzip = item.name
-                                ext == "pdf" -> pdfFilePathToView = fullPath
-                                isImageFile(item.name) -> imageFilePathToView = fullPath
-                                isTextFile(item.name) -> textFilePathToEdit = fullPath
-                                isMediaFile(item.name) -> onVideoClick(item.uri)
-                                else -> openFileWith(context, File(fullPath))
-                            }
-                        }
-                    )
-                }
-                if (showBatchDeleteDialog) {
-                    AlertDialog(
-                        onDismissRequest = { showBatchDeleteDialog = false },
-                        title = { Text("Usuń zaznaczone") },
-                        text = { Text("Czy na pewno chcesz trwale usunąć zaznaczone elementy (${selectedPaths.size})?") },
-                        confirmButton = {
-                            Button(
-                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                                onClick = {
-                                    val toDelete = selectedPaths.toList()
-                                    selectedPaths.clear()
-                                    showBatchDeleteDialog = false
-                                    scope.launch {
-                                        isLoading = true
-                                        for (path in toDelete) repository.deleteFile(path)
-                                        refreshTrigger++
-                                        isLoading = false
-                                    }
-                                }
-                            ) { Text("Usuń") }
-                        },
-                        dismissButton = { TextButton(onClick = { showBatchDeleteDialog = false }) { Text("Anuluj") } }
-                    )
-                }
-
-                if (showZipDialog) {
-                    AlertDialog(
-                        onDismissRequest = { showZipDialog = false },
-                        title = { Text("Spakuj do archiwum") },
-                        text = {
-                            TextField(
-                                value = newZipName,
-                                onValueChange = { newZipName = it },
-                                placeholder = { Text("Nazwa (.zip lub .7z)") },
-                                singleLine = true
-                            )
-                        },
-                        confirmButton = {
-                            Button(onClick = {
-                                if (newZipName.isNotBlank()) {
-                                    val lower = newZipName.lowercase()
-                                    val finalName = if (lower.endsWith(".zip") || lower.endsWith(".7z")) newZipName else "$newZipName.zip"
-                                    val filesToZip = selectedPaths.map { File(it) }
-                                    selectedPaths.clear()
-                                    showZipDialog = false
-                                    scope.launch {
-                                        isLoading = true
-                                        withContext(Dispatchers.IO) {
-                                            try {
-                                                val targetZip = File(currentPath, finalName)
-                                                CompressionUtils.zipFiles(filesToZip, targetZip)
-                                            } catch (e: Exception) {
-                                                e.printStackTrace()
-                                            }
-                                        }
-                                        refreshTrigger++
-                                        isLoading = false
-                                    }
-                                }
-                            }) { Text("Spakuj") }
-                        },
-                        dismissButton = { TextButton(onClick = { showZipDialog = false }) { Text("Anuluj") } }
-                    )
-                }
-
-                zipFileNameToUnzip?.let { zipName ->
-                    ZipViewerDialog(
-                        file = File("$currentPath/$zipName"),
-                        onDismiss = { zipFileNameToUnzip = null },
-                        onExtracted = { refreshTrigger++ }
-                    )
-                }
-
-                imageFilePathToView?.let { path ->
-                    val folderImages = remember(fileItems, currentPath) {
-                        fileItems.filter { !it.isDirectory && isImageFile(it.name) }
-                            .map { it.uri.path?.let { p -> File(p) } ?: File("$currentPath/${it.name}") }
-                    }
-                    ImageViewerDialog(
-                        initialFile = File(path),
-                        imageFiles = folderImages,
-                        onDismiss = { imageFilePathToView = null }
-                    )
-                }
-
-                pdfFilePathToView?.let { path ->
-                    PdfViewerDialog(file = File(path), onDismiss = { pdfFilePathToView = null })
-                }
-
-                textFilePathToEdit?.let { path ->
-                    TextEditorDialog(
-                        file = File(path),
-                        onDismiss = { textFilePathToEdit = null },
-                        onSaved = { refreshTrigger++ }
-                    )
-                }
-
-                if (showNewFolderDialog) {
-                    AlertDialog(
-                        onDismissRequest = { showNewFolderDialog = false },
-                        title = { Text("Nowy folder") },
-                        text = {
-                            TextField(
-                                value = newFolderName,
-                                onValueChange = { newFolderName = it },
-                                placeholder = { Text("Nazwa folderu") },
-                                singleLine = true
-                            )
-                        },
-                        confirmButton = {
-                            Button(onClick = {
-                                if (newFolderName.isNotBlank()) {
-                                    scope.launch {
-                                        repository.createFolder(currentPath, newFolderName)
-                                        refreshTrigger++
-                                        showNewFolderDialog = false
-                                    }
-                                }
-                            }) { Text("Utwórz") }
-                        },
-                        dismissButton = { TextButton(onClick = { showNewFolderDialog = false }) { Text("Anuluj") } }
-                    )
-                }
-
-                if (showNewFileDialog) {
-                    AlertDialog(
-                        onDismissRequest = { showNewFileDialog = false },
-                        title = { Text("Nowy plik") },
-                        text = {
-                            TextField(
-                                value = newFileName,
-                                onValueChange = { newFileName = it },
-                                placeholder = { Text("Nazwa pliku (np. notatka.txt)") },
-                                singleLine = true
-                            )
-                        },
-                        confirmButton = {
-                            Button(onClick = {
-                                if (newFileName.isNotBlank()) {
-                                    val finalName = if (newFileName.contains(".")) newFileName.trim() else "${newFileName.trim()}.txt"
-                                    scope.launch {
-                                        val created = repository.createFile(currentPath, finalName)
-                                        refreshTrigger++
-                                        showNewFileDialog = false
-                                        if (created && isTextFile(finalName)) {
-                                            textFilePathToEdit = "$currentPath/$finalName"
-                                        }
-                                    }
-                                }
-                            }) { Text("Utwórz") }
-                        },
-                        dismissButton = { TextButton(onClick = { showNewFileDialog = false }) { Text("Anuluj") } }
-                    )
-                }
-            }
-        }
-    }
-}
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun FileListView(
-    fileItems: List<FileItem>,
-    currentPath: String,
-    isGridView: Boolean,
-    repository: FileRepository,
-    selectedPaths: List<String>,
-    onToggleSelection: (String) -> Unit,
-    onRefresh: () -> Unit,
-    onClipboardAction: (String, ClipboardMode) -> Unit,
-    onZipSingle: (String) -> Unit,
-    onUnzipSingle: (FileItem) -> Unit,
-    onItemClick: (FileItem) -> Unit
-) {
-    val context = LocalContext.current
-    var selectedItemNameForMenu by rememberSaveable { mutableStateOf<String?>(null) }
-    var itemNameForProperties by rememberSaveable { mutableStateOf<String?>(null) }
-    var showDeleteDialog by rememberSaveable { mutableStateOf(false) }
-    var showRenameDialog by rememberSaveable { mutableStateOf(false) }
-    var newNameText by rememberSaveable { mutableStateOf("") }
-    val scope = rememberCoroutineScope()
-    val dateFormat = remember { SimpleDateFormat("d MMM yyyy", Locale.getDefault()) }
-
-    Box(modifier = Modifier.fillMaxSize()) {
-        if (isGridView) {
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 110.dp),
-                contentPadding = PaddingValues(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                items(fileItems) { item ->
-                    val fullPath = "$currentPath/${item.name}"
-                    val isSelected = selectedPaths.contains(fullPath)
-                    val isImage = isImageFile(item.name)
-
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                        ),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .combinedClickable(
-                                onClick = { onItemClick(item) },
-                                onLongClick = { selectedItemNameForMenu = item.name; newNameText = item.name }
-                            )
-                    ) {
-                        Box(modifier = Modifier.fillMaxWidth()) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                if (isImage) {
-                                    FileItemThumbnail(item = item, currentPath = currentPath, iconSize = 105.dp, isFullCard = true)
-                                } else {
-                                    Spacer(modifier = Modifier.height(16.dp))
-                                    FileItemThumbnail(item = item, currentPath = currentPath, iconSize = 52.dp)
-                                }
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = item.name,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(4.dp)
-                            ) {
-                                Checkbox(
-                                    checked = isSelected,
-                                    onCheckedChange = { onToggleSelection(fullPath) },
-                                    modifier = Modifier.size(28.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
-                items(fileItems) { item ->
-                    val fullPath = "$currentPath/${item.name}"
-                    val isSelected = selectedPaths.contains(fullPath)
-                    val dateText = remember(item.lastModified) {
-                        if (item.lastModified > 0L) dateFormat.format(Date(item.lastModified)) else ""
-                    }
-                    val subtitleText = if (item.isDirectory) "${item.childCount} elem." else formatFileSize(item.size)
-
+            if (clipboardFiles.isNotEmpty()) {
+                Surface(tonalElevation = 4.dp) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f) else Color.Transparent)
-                            .combinedClickable(
-                                onClick = { onItemClick(item) },
-                                onLongClick = { selectedItemNameForMenu = item.name; newNameText = item.name }
-                            )
-                            .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        FileItemThumbnail(item = item, currentPath = currentPath, iconSize = 38.dp)
+                        Text(
+                            text = "${if (isCutOperation) "Przenieś" else "Wklej"}: ${clipboardFiles.size} elem.",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = { clipboardFiles = emptyList() }) {
+                                Text("Anuluj")
+                            }
+                            Button(onClick = {
+                                scope.launch(Dispatchers.IO) {
+                                    var errors = 0
+                                    clipboardFiles.forEach { src ->
+                                        val dest = File(currentDir, src.name)
+                                        if (dest.canonicalPath.startsWith(src.canonicalPath)) {
+                                            errors++
+                                        } else {
+                                            val ok = if (isCutOperation) {
+                                                src.renameTo(dest) || (src.copyRecursively(dest, overwrite = true) && src.deleteRecursively())
+                                            } else {
+                                                src.copyRecursively(dest, overwrite = true)
+                                            }
+                                            if (!ok) errors++
+                                        }
+                                    }
+                                    withContext(Dispatchers.Main) {
+                                        clipboardFiles = emptyList()
+                                        refreshTrigger++
+                                        val msg = if (errors == 0) "Gotowe" else "Zakończono z błędami ($errors)"
+                                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }) {
+                                Text("Wklej tutaj")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    ) { padding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+        ) {
+            if (isLoading) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter))
+            }
 
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = item.name,
-                                style = MaterialTheme.typography.bodyLarge,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+            if (!isLoading && fileList.isEmpty()) {
+                Text(
+                    text = "Katalog jest pusty",
+                    modifier = Modifier.align(Alignment.Center),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else if (isGridView) {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 110.dp),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(8.dp)
+                ) {
+                    items(fileList, key = { it.uri.toString() }) { item ->
+                        val itemPath = item.uri.path ?: ""
+                        val isSelected = itemPath in selectedPaths
+                        Card(
+                            modifier = Modifier
+                                .padding(4.dp)
+                                .combinedClickable(
+                                    onClick = {
+                                        if (selectedPaths.isNotEmpty()) {
+                                            selectedPaths = if (isSelected) selectedPaths - itemPath else selectedPaths + itemPath
+                                        } else if (item.isDirectory) {
+                                            currentDir = File(itemPath)
+                                        } else {
+                                            onOpenFile(File(itemPath))
+                                        }
+                                    },
+                                    onLongClick = {
+                                        selectedPaths = if (isSelected) selectedPaths - itemPath else selectedPaths + itemPath
+                                    }
+                                ),
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant
                             )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp).fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally
                             ) {
+                                Icon(
+                                    imageVector = if (item.isDirectory) Icons.Default.Folder else Icons.Default.InsertDriveFile,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(36.dp),
+                                    tint = if (item.isDirectory) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.height(6.dp))
                                 Text(
-                                    text = subtitleText,
+                                    text = item.name,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                                if (dateText.isNotEmpty()) {
-                                    Text(
-                                        text = dateText,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                            }
+                        }
+                    }
+                }
+            } else {
+                LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    items(fileList, key = { it.uri.toString() }) { item ->
+                        val itemPath = item.uri.path ?: ""
+                        val isSelected = itemPath in selectedPaths
+                        var itemMenu by remember { mutableStateOf(false) }
+
+                        ListItem(
+                            headlineContent = {
+                                Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            },
+                            supportingContent = {
+                                if (!item.isDirectory) {
+                                    Text(formatFileSize(item.size))
                                 }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Checkbox(checked = isSelected, onCheckedChange = { onToggleSelection(fullPath) })
-                    }
-                }
-            }
-        }
-        selectedItemNameForMenu?.let { itemName ->
-            val fullPath = "$currentPath/$itemName"
-            val fileObj = File(fullPath)
-            val isArchive = CompressionUtils.isArchiveFile(itemName)
-
-            AlertDialog(
-                onDismissRequest = { selectedItemNameForMenu = null },
-                title = { Text(text = itemName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                text = {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
-                    ) {
-                        if (!fileObj.isDirectory) {
-                            MenuOptionItem(text = "Otwórz za pomocą") {
-                                openFileWith(context, fileObj)
-                                selectedItemNameForMenu = null
-                            }
-                            MenuOptionItem(text = "Otwórz w nowym oknie") {
-                                openInNewWindow(context, fileObj)
-                                selectedItemNameForMenu = null
-                            }
-                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                        }
-                        MenuOptionItem(text = "Kopiuj") {
-                            onClipboardAction(fullPath, ClipboardMode.COPY)
-                            selectedItemNameForMenu = null
-                        }
-                        MenuOptionItem(text = "Wytnij") {
-                            onClipboardAction(fullPath, ClipboardMode.CUT)
-                            selectedItemNameForMenu = null
-                        }
-                        if (isArchive && !fileObj.isDirectory) {
-                            MenuOptionItem(text = "Podgląd / Rozpakuj") {
-                                onUnzipSingle(FileItem(name = itemName, uri = Uri.fromFile(fileObj), isDirectory = false))
-                                selectedItemNameForMenu = null
-                            }
-                        } else {
-                            MenuOptionItem(text = "Spakuj do ZIP") {
-                                onZipSingle(fullPath)
-                                selectedItemNameForMenu = null
-                            }
-                        }
-                        MenuOptionItem(text = "Zmień nazwę") { showRenameDialog = true }
-                        MenuOptionItem(text = "Właściwości") {
-                            itemNameForProperties = itemName
-                            selectedItemNameForMenu = null
-                        }
-                        MenuOptionItem(text = "Usuń", isDestructive = true) { showDeleteDialog = true }
-                    }
-                },
-                confirmButton = { TextButton(onClick = { selectedItemNameForMenu = null }) { Text("Anuluj") } }
-            )
-        }
-
-        if (showDeleteDialog && selectedItemNameForMenu != null) {
-            val targetName = selectedItemNameForMenu!!
-            AlertDialog(
-                onDismissRequest = { showDeleteDialog = false; selectedItemNameForMenu = null },
-                title = { Text("Potwierdź usunięcie") },
-                text = { Text("Czy na pewno chcesz usunąć $targetName?") },
-                confirmButton = {
-                    Button(
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                        onClick = {
-                            scope.launch {
-                                repository.deleteFile("$currentPath/$targetName")
-                                onRefresh(); showDeleteDialog = false; selectedItemNameForMenu = null
-                            }
-                        }
-                    ) { Text("Usuń") }
-                },
-                dismissButton = { TextButton(onClick = { showDeleteDialog = false; selectedItemNameForMenu = null }) { Text("Anuluj") } }
-            )
-        }
-
-        if (showRenameDialog && selectedItemNameForMenu != null) {
-            val targetName = selectedItemNameForMenu!!
-            AlertDialog(
-                onDismissRequest = { showRenameDialog = false; selectedItemNameForMenu = null },
-                title = { Text("Zmień nazwę") },
-                text = { TextField(value = newNameText, onValueChange = { newNameText = it }, singleLine = true) },
-                confirmButton = {
-                    Button(onClick = {
-                        scope.launch {
-                            repository.renameFile("$currentPath/$targetName", newNameText)
-                            onRefresh(); showRenameDialog = false; selectedItemNameForMenu = null
-                        }
-                    }) { Text("Zapisz") }
-                },
-                dismissButton = { TextButton(onClick = { showRenameDialog = false; selectedItemNameForMenu = null }) { Text("Anuluj") } }
-            )
-        }
-
-        itemNameForProperties?.let { propName ->
-            FilePropertiesDialog(file = File("$currentPath/$propName"), onDismiss = { itemNameForProperties = null })
-        }
-    }
-}
-@Composable
-fun ImageViewerDialog(
-    initialFile: File,
-    imageFiles: List<File>,
-    onDismiss: () -> Unit
-) {
-    val context = LocalContext.current
-    val images = remember(initialFile, imageFiles) {
-        if (imageFiles.isNotEmpty()) imageFiles else listOf(initialFile)
-    }
-    var currentIndex by rememberSaveable(initialFile.absolutePath) {
-        val idx = images.indexOfFirst { it.absolutePath == initialFile.absolutePath }
-        mutableStateOf(if (idx >= 0) idx else 0)
-    }
-    val currentFile = images[currentIndex.coerceIn(0, images.lastIndex)]
-
-    var bitmap by remember(currentFile.absolutePath) { mutableStateOf<Bitmap?>(null) }
-    var errorMsg by remember(currentFile.absolutePath) { mutableStateOf<String?>(null) }
-    var isFullScreen by rememberSaveable { mutableStateOf(true) }
-    var scale by remember(currentFile.absolutePath) { mutableStateOf(1f) }
-    var offset by remember(currentFile.absolutePath) { mutableStateOf(Offset.Zero) }
-    var dragAmountX by remember { mutableStateOf(0f) }
-
-    val state = rememberTransformableState { zoomChange, offsetChange, _ ->
-        scale = (scale * zoomChange).coerceIn(1f, 5f)
-        offset = if (scale > 1f) offset + offsetChange else Offset.Zero
-    }
-
-    LaunchedEffect(currentFile.absolutePath) {
-        bitmap = null
-        errorMsg = null
-        withContext(Dispatchers.IO) {
-            try {
-                val decoded = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    val source = ImageDecoder.createSource(currentFile)
-                    ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-                        val maxDim = 2048
-                        val w = info.size.width
-                        val h = info.size.height
-                        if (w > maxDim || h > maxDim) {
-                            val ratio = maxDim.toFloat() / maxOf(w, h).toFloat()
-                            decoder.setTargetSize((w * ratio).toInt(), (h * ratio).toInt())
-                        }
-                    }
-                } else {
-                    android.graphics.BitmapFactory.decodeFile(currentFile.absolutePath)
-                }
-                bitmap = decoded
-            } catch (e: Exception) {
-                errorMsg = "Błąd wczytywania zdjęcia: ${e.localizedMessage}"
-            }
-        }
-    }
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(
-            modifier = if (isFullScreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth(0.92f).fillMaxHeight(0.75f),
-            shape = if (isFullScreen) RectangleShape else RoundedCornerShape(24.dp),
-            color = Color.Black
-        ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color.Black.copy(alpha = 0.7f))
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Zamknij", tint = Color.White)
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = currentFile.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (images.size > 1) {
-                            Text(
-                                text = "${currentIndex + 1} / ${images.size}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.LightGray
-                            )
-                        }
-                    }
-                    IconButton(onClick = { isFullScreen = !isFullScreen }) {
-                        FullScreenToggleIcon(isFullScreen = isFullScreen, tint = Color.White)
-                    }
-                    IconButton(onClick = { openInNewWindow(context, currentFile) }) {
-                        OpenNewWindowIcon(tint = Color.White)
-                    }
-                    IconButton(onClick = { openFileWith(context, currentFile) }) {
-                        Icon(Icons.Default.Share, contentDescription = "Otwórz za pomocą", tint = Color.White)
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .transformable(state = state)
-                        .pointerInput(currentIndex, images.size, scale) {
-                            if (scale <= 1.05f && images.size > 1) {
-                                detectHorizontalDragGestures(
-                                    onDragStart = { dragAmountX = 0f },
-                                    onHorizontalDrag = { _, dragAmount -> dragAmountX += dragAmount },
-                                    onDragEnd = {
-                                        if (dragAmountX < -80f && currentIndex < images.lastIndex) {
-                                            currentIndex++
-                                        } else if (dragAmountX > 80f && currentIndex > 0) {
-                                            currentIndex--
-                                        }
-                                        dragAmountX = 0f
+                            },
+                            leadingContent = {
+                                Icon(
+                                    imageVector = if (isSelected) Icons.Default.CheckCircle
+                                    else if (item.isDirectory) Icons.Default.Folder
+                                    else Icons.Default.InsertDriveFile,
+                                    contentDescription = null,
+                                    tint = if (isSelected || item.isDirectory) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            },
+                            trailingContent = {
+                                Box {
+                                    IconButton(onClick = { itemMenu = true }) {
+                                        Icon(Icons.Default.MoreVert, contentDescription = "Opcje")
                                     }
-                                )
-                            }
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (errorMsg != null) {
-                        Text(text = errorMsg!!, color = MaterialTheme.colorScheme.error)
-                    } else if (bitmap != null) {
-                        Image(
-                            bitmap = bitmap!!.asImageBitmap(),
-                            contentDescription = currentFile.name,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer(
-                                    scaleX = scale,
-                                    scaleY = scale,
-                                    translationX = offset.x,
-                                    translationY = offset.y
-                                )
-                        )
-                    } else {
-                        CircularProgressIndicator(color = Color.White)
-                    }
-
-                    if (images.size > 1) {
-                        if (currentIndex > 0) {
-                            IconButton(
-                                onClick = { currentIndex-- },
-                                modifier = Modifier
-                                    .align(Alignment.CenterStart)
-                                    .padding(8.dp)
-                                    .background(Color.Black.copy(alpha = 0.45f), CircleShape)
-                            ) {
-                                Icon(Icons.Default.KeyboardArrowLeft, contentDescription = "Poprzednie", tint = Color.White)
-                            }
-                        }
-                        if (currentIndex < images.lastIndex) {
-                            IconButton(
-                                onClick = { currentIndex++ },
-                                modifier = Modifier
-                                    .align(Alignment.CenterEnd)
-                                    .padding(8.dp)
-                                    .background(Color.Black.copy(alpha = 0.45f), CircleShape)
-                            ) {
-                                Icon(Icons.Default.KeyboardArrowRight, contentDescription = "Następne", tint = Color.White)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-@Composable
-fun TextEditorDialog(file: File, onDismiss: () -> Unit, onSaved: () -> Unit) {
-    val context = LocalContext.current
-    var content by rememberSaveable(file.absolutePath) { mutableStateOf("Wczytywanie...") }
-    var isLoaded by rememberSaveable(file.absolutePath) { mutableStateOf(false) }
-    var isFullScreen by rememberSaveable { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-
-    LaunchedEffect(file) {
-        if (!isLoaded) {
-            withContext(Dispatchers.IO) {
-                try {
-                    content = if (file.length() > 200 * 1024) {
-                        file.readText().take(200 * 1024) + "\n\n... [Plik ucięty - powyżej 200 KB]"
-                    } else {
-                        file.readText()
-                    }
-                    isLoaded = true
-                } catch (e: Exception) {
-                    content = "Błąd odczytu pliku: ${e.localizedMessage}"
-                }
-            }
-        }
-    }
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(
-            modifier = if (isFullScreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth(0.92f).fillMaxHeight(0.75f),
-            shape = if (isFullScreen) RectangleShape else RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .imePadding()
-                    .padding(16.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = file.name,
-                        style = MaterialTheme.typography.titleLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(onClick = { isFullScreen = !isFullScreen }) {
-                        FullScreenToggleIcon(isFullScreen = isFullScreen, tint = MaterialTheme.colorScheme.onSurface)
-                    }
-                    IconButton(onClick = { openInNewWindow(context, file) }) {
-                        OpenNewWindowIcon(tint = MaterialTheme.colorScheme.onSurface)
-                    }
-                    IconButton(onClick = { openFileWith(context, file) }) {
-                        Icon(Icons.Default.Share, contentDescription = "Otwórz za pomocą")
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                OutlinedTextField(
-                    value = content,
-                    onValueChange = { if (isLoaded) content = it },
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    textStyle = TextStyle(fontFamily = FontFamily.Monospace)
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    TextButton(onClick = onDismiss) { Text("Zamknij") }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Button(
-                        enabled = isLoaded,
-                        onClick = {
-                            scope.launch(Dispatchers.IO) {
-                                try {
-                                    file.writeText(content)
-                                    withContext(Dispatchers.Main) { onSaved(); onDismiss() }
-                                } catch (e: Exception) {
-                                    e.printStackTrace()
-                                }
-                            }
-                        }
-                    ) { Text("Zapisz") }
-                }
-            }
-        }
-    }
-}
-@Composable
-fun PdfViewerDialog(file: File, onDismiss: () -> Unit) {
-    val context = LocalContext.current
-    var currentPageIndex by rememberSaveable(file.absolutePath) { mutableStateOf(0) }
-    var totalPages by remember { mutableStateOf(0) }
-    var pageBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
-    var isFullScreen by rememberSaveable { mutableStateOf(false) }
-
-    var scale by remember(currentPageIndex) { mutableStateOf(1f) }
-    var offset by remember(currentPageIndex) { mutableStateOf(Offset.Zero) }
-    val transformState = rememberTransformableState { zoomChange, offsetChange, _ ->
-        scale = (scale * zoomChange).coerceIn(1f, 5f)
-        offset = if (scale > 1f) offset + offsetChange else Offset.Zero
-    }
-
-    LaunchedEffect(file, currentPageIndex) {
-        withContext(Dispatchers.IO) {
-            var pfd: ParcelFileDescriptor? = null
-            var renderer: PdfRenderer? = null
-            try {
-                pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-                renderer = PdfRenderer(pfd)
-                totalPages = renderer.pageCount
-
-                if (totalPages > 0) {
-                    val safeIndex = currentPageIndex.coerceIn(0, totalPages - 1)
-                    val page = renderer.openPage(safeIndex)
-                    val bmp = Bitmap.createBitmap(page.width * 2, page.height * 2, Bitmap.Config.ARGB_8888)
-                    bmp.eraseColor(android.graphics.Color.WHITE)
-                    page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                    page.close()
-                    pageBitmap = bmp
-                }
-            } catch (e: Exception) {
-                errorMsg = "Nie można otworzyć PDF: ${e.localizedMessage}"
-            } finally {
-                try { renderer?.close() } catch (_: Exception) {}
-                try { pfd?.close() } catch (_: Exception) {}
-            }
-        }
-    }
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(
-            modifier = if (isFullScreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth(0.92f).fillMaxHeight(0.80f),
-            shape = if (isFullScreen) RectangleShape else RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(16.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = file.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (totalPages > 0) {
-                            Text(
-                                text = "Strona ${currentPageIndex + 1} z $totalPages",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    if (scale > 1.05f) {
-                        TextButton(onClick = { scale = 1f; offset = Offset.Zero }) {
-                            Text("1:1")
-                        }
-                    }
-                    IconButton(onClick = { isFullScreen = !isFullScreen }) {
-                        FullScreenToggleIcon(isFullScreen = isFullScreen, tint = MaterialTheme.colorScheme.onSurface)
-                    }
-                    IconButton(onClick = { openInNewWindow(context, file) }) {
-                        OpenNewWindowIcon(tint = MaterialTheme.colorScheme.onSurface)
-                    }
-                    IconButton(onClick = { openFileWith(context, file) }) {
-                        Icon(Icons.Default.Share, contentDescription = "Otwórz za pomocą")
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color.DarkGray)
-                        .transformable(state = transformState),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (errorMsg != null) {
-                        Text(text = errorMsg!!, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp))
-                    } else if (pageBitmap != null) {
-                        Image(
-                            bitmap = pageBitmap!!.asImageBitmap(),
-                            contentDescription = "Strona PDF",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer(
-                                    scaleX = scale,
-                                    scaleY = scale,
-                                    translationX = offset.x,
-                                    translationY = offset.y
-                                )
-                        )
-                    } else {
-                        CircularProgressIndicator()
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row {
-                        TextButton(
-                            enabled = currentPageIndex > 0,
-                            onClick = { currentPageIndex-- }
-                        ) { Text("< Poprzednia") }
-
-                        TextButton(
-                            enabled = currentPageIndex < totalPages - 1,
-                            onClick = { currentPageIndex++ }
-                        ) { Text("Następna >") }
-                    }
-                    TextButton(onClick = onDismiss) { Text("Zamknij") }
-                }
-            }
-        }
-    }
-}
-private val thumbnailCache = android.util.LruCache<String, Bitmap>(40 * 1024 * 1024)
-private val thumbnailSemaphore = kotlinx.coroutines.sync.Semaphore(4)
-
-@Composable
-fun FileItemThumbnail(
-    item: FileItem,
-    currentPath: String,
-    iconSize: androidx.compose.ui.unit.Dp,
-    isFullCard: Boolean = false
-) {
-    val isImage = isImageFile(item.name)
-
-    if (isImage) {
-        val fullPath = "$currentPath/${item.name}"
-        val cacheKey = "${fullPath}_$isFullCard"
-        var bitmap by remember(cacheKey) { mutableStateOf<Bitmap?>(thumbnailCache.get(cacheKey)) }
-
-        LaunchedEffect(cacheKey) {
-            if (bitmap == null) {
-                withContext(Dispatchers.IO) {
-                    thumbnailSemaphore.acquire()
-                    try {
-                        val cached = thumbnailCache.get(cacheKey)
-                        if (cached != null) {
-                            bitmap = cached
-                            return@withContext
-                        }
-
-                        val imgFile = File(fullPath)
-                        if (imgFile.exists()) {
-                            val targetPx = if (isFullCard) 360 else 140
-                            val decoded: Bitmap? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                                val source = ImageDecoder.createSource(imgFile)
-                                ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-                                    val w = info.size.width
-                                    val h = info.size.height
-                                    if (w > 0 && h > 0) {
-                                        val scale = targetPx.toFloat() / maxOf(w, h).toFloat()
-                                        if (scale < 1f) {
-                                            decoder.setTargetSize(
-                                                (w * scale).toInt().coerceAtLeast(1),
-                                                (h * scale).toInt().coerceAtLeast(1)
-                                            )
-                                        }
+                                    DropdownMenu(expanded = itemMenu, onDismissRequest = { itemMenu = false }) {
+                                        DropdownMenuItem(
+                                            text = { Text("Zmień nazwę") },
+                                            onClick = {
+                                                itemMenu = false
+                                                renameTarget = File(itemPath)
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Właściwości") },
+                                            onClick = {
+                                                itemMenu = false
+                                                propertiesTarget = File(itemPath)
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Usuń", color = MaterialTheme.colorScheme.error) },
+                                            onClick = {
+                                                itemMenu = false
+                                                selectedPaths = setOf(itemPath)
+                                                showDeleteConfirm = true
+                                            }
+                                        )
                                     }
-                                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                                 }
-                            } else {
-                                val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                                android.graphics.BitmapFactory.decodeFile(imgFile.absolutePath, options)
-                                var sampleSize = 1
-                                while (options.outHeight / sampleSize > targetPx * 2 || options.outWidth / sampleSize > targetPx * 2) {
-                                    sampleSize *= 2
+                            },
+                            modifier = Modifier.combinedClickable(
+                                onClick = {
+                                    if (selectedPaths.isNotEmpty()) {
+                                        selectedPaths = if (isSelected) selectedPaths - itemPath else selectedPaths + itemPath
+                                    } else if (item.isDirectory) {
+                                        currentDir = File(itemPath)
+                                    } else {
+                                        onOpenFile(File(itemPath))
+                                    }
+                                },
+                                onLongClick = {
+                                    selectedPaths = if (isSelected) selectedPaths - itemPath else selectedPaths + itemPath
                                 }
-                                options.inSampleSize = sampleSize
-                                options.inJustDecodeBounds = false
-                                android.graphics.BitmapFactory.decodeFile(imgFile.absolutePath, options)
-                            }
-
-                            if (decoded != null) {
-                                if (decoded.byteCount < 4 * 1024 * 1024) {
-                                    thumbnailCache.put(cacheKey, decoded)
-                                }
-                                bitmap = decoded
-                            }
-                        }
-                    } catch (e: OutOfMemoryError) {
-                        thumbnailCache.evictAll()
-                        System.gc()
-                    } catch (e: Exception) {
-                        e.printStackTrace()
-                    } finally {
-                        thumbnailSemaphore.release()
+                            )
+                        )
                     }
                 }
             }
         }
-
-        if (bitmap != null) {
-            Image(
-                bitmap = bitmap!!.asImageBitmap(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = if (isFullCard) {
-                    Modifier.fillMaxWidth().height(105.dp)
+    }
+    showCreateDialog?.let { isDir ->
+        CreateNewDialog(
+            isDirectory = isDir,
+            onDismiss = { showCreateDialog = null },
+            onConfirm = { name ->
+                val target = File(currentDir, name)
+                val created = if (isDir) target.mkdirs() else target.createNewFile()
+                showCreateDialog = null
+                if (created) {
+                    refreshTrigger++
                 } else {
-                    Modifier.size(iconSize).clip(RoundedCornerShape(6.dp))
+                    Toast.makeText(context, "Nie udało się utworzyć", Toast.LENGTH_SHORT).show()
                 }
-            )
+            }
+        )
+    }
+
+    renameTarget?.let { file ->
+        RenameDialog(
+            currentName = file.name,
+            onDismiss = { renameTarget = null },
+            onConfirm = { newName ->
+                val dest = File(file.parentFile, newName)
+                val ok = file.renameTo(dest)
+                renameTarget = null
+                if (ok) {
+                    refreshTrigger++
+                } else {
+                    Toast.makeText(context, "Błąd zmiany nazwy", Toast.LENGTH_SHORT).show()
+                }
+            }
+        )
+    }
+
+    propertiesTarget?.let { file ->
+        FilePropertiesDialog(
+            file = file,
+            onDismiss = { propertiesTarget = null }
+        )
+    }
+
+    if (showDeleteConfirm) {
+        DeleteConfirmDialog(
+            count = selectedPaths.size,
+            onDismiss = { showDeleteConfirm = false },
+            onConfirm = {
+                val toDelete = selectedPaths.map { File(it) }
+                showDeleteConfirm = false
+                selectedPaths = emptySet()
+                scope.launch(Dispatchers.IO) {
+                    toDelete.forEach { it.deleteRecursively() }
+                    withContext(Dispatchers.Main) {
+                        refreshTrigger++
+                        Toast.makeText(context, "Usunięto", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        )
+    }
+
+    if (showCompressDialog) {
+        val defaultName = if (selectedPaths.size == 1) {
+            File(selectedPaths.first()).nameWithoutExtension
         } else {
-            FileVectorIcon(fileName = item.name, modifier = Modifier.size(iconSize))
+            "Archiwum"
         }
-    } else if (item.isDirectory) {
-        FolderVectorIcon(modifier = Modifier.size(iconSize))
-    } else {
-        FileVectorIcon(fileName = item.name, modifier = Modifier.size(iconSize))
+        CompressZipDialog(
+            defaultArchiveName = defaultName,
+            onDismiss = { showCompressDialog = false },
+            onConfirm = { zipName ->
+                val filesToZip = selectedPaths.map { File(it) }
+                val destZip = File(currentDir, zipName)
+                showCompressDialog = false
+                selectedPaths = emptySet()
+                scope.launch(Dispatchers.IO) {
+                    CompressionUtils.zipFiles(filesToZip, destZip)
+                    withContext(Dispatchers.Main) {
+                        refreshTrigger++
+                        Toast.makeText(context, "Utworzono $zipName", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        )
     }
 }
-
-fun searchRecursive(
-    rootDir: File,
-    query: String,
-    showHidden: Boolean,
-    coroutineContext: kotlin.coroutines.CoroutineContext
-): List<FileItem> {
-    val resultList = mutableListOf<FileItem>()
-    if (query.trim().isEmpty()) return resultList
-    val isActive = coroutineContext[kotlinx.coroutines.Job]?.isActive ?: true
-    if (!isActive) return resultList
-    val files = rootDir.listFiles() ?: return resultList
-    for (file in files) {
-        if (!showHidden && file.name.startsWith(".")) continue
-        if (file.name.contains(query, ignoreCase = true)) {
-            resultList.add(
-                FileItem(
-                    name = file.name,
-                    uri = Uri.fromFile(file),
-                    isDirectory = file.isDirectory,
-                    size = if (!file.isDirectory) file.length() else 0L,
-                    lastModified = file.lastModified()
-                )
-            )
-        }
-        if (file.isDirectory) {
-            resultList.addAll(searchRecursive(file, query, showHidden, coroutineContext))
-        }
-    }
-    return resultList
-}
-

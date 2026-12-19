@@ -2,34 +2,25 @@ package com.example.explorer.ui
 
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.ImageDecoder
 import android.net.Uri
-import android.os.Build
 import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -37,18 +28,12 @@ import androidx.core.content.FileProvider
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
-import com.example.explorer.data.FileItem
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
-import androidx.compose.foundation.background
 
 fun openFileWith(context: Context, file: File) {
     try {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         val mimeType = MimeTypeMap.getSingleton()
             .getMimeTypeFromExtension(file.extension.lowercase()) ?: "*/*"
 
@@ -91,7 +76,7 @@ fun formatFileSize(size: Long): String {
     if (size <= 0) return "0 B"
     val units = arrayOf("B", "KB", "MB", "GB", "TB")
     val digitGroups = (Math.log10(size.toDouble()) / Math.log10(1024.0)).toInt()
-    return String.format("%.2f %s", size / Math.pow(1024.0, digitGroups.toDouble()), units[digitGroups])
+    return String.format(Locale.US, "%.2f %s", size / Math.pow(1024.0, digitGroups.toDouble()), units[digitGroups])
 }
 
 @Composable
@@ -108,6 +93,7 @@ fun VideoPlayerScreen(fileUri: Uri, onDismiss: () -> Unit) {
     }
     DisposableEffect(Unit) { onDispose { exoPlayer.release() } }
 }
+
 @Composable
 fun ViewModeIcon(isGridView: Boolean, tint: Color) {
     Canvas(modifier = Modifier.size(22.dp)) {
@@ -223,40 +209,5 @@ fun MenuOptionItem(text: String, isDestructive: Boolean = false, onClick: () -> 
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .padding(vertical = 12.dp, horizontal = 4.dp)
-    )
-}
-
-@Composable
-fun FilePropertiesDialog(file: File, onDismiss: () -> Unit) {
-    val dateFormat = remember { SimpleDateFormat("dd.MM.yyyy HH:mm:ss", Locale.getDefault()) }
-    val modifiedDate = remember(file) { dateFormat.format(Date(file.lastModified())) }
-    val sizeText = remember(file) {
-        if (file.isDirectory) {
-            val count = file.listFiles()?.size ?: 0
-            "Folder ($count elementów)"
-        } else {
-            "${formatFileSize(file.length())} (${file.length()} B)"
-        }
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Właściwości") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text("Nazwa: ${file.name}", style = MaterialTheme.typography.bodyMedium)
-                Text("Ścieżka: ${file.absolutePath}", style = MaterialTheme.typography.bodySmall)
-                Text("Rozmiar: $sizeText", style = MaterialTheme.typography.bodyMedium)
-                Text("Zmodyfikowano: $modifiedDate", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    "Uprawnienia: ${if (file.canRead()) "Odczyt " else ""}${if (file.canWrite()) "Zapis" else ""}",
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } }
     )
 }

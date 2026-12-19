@@ -1,19 +1,14 @@
 package com.example.explorer.ui
 
-import android.content.Context
-import android.net.Uri
-import android.provider.OpenableColumns
+import android.os.Environment
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -21,514 +16,389 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.explorer.network.FtpConnectionConfig
-import com.example.explorer.network.FtpRemoteItem
+import com.example.explorer.data.FileItem
 import com.example.explorer.network.FtpRepository
+import com.example.explorer.network.LocalHttpServer
 import kotlinx.coroutines.launch
-import org.json.JSONArray
-import org.json.JSONObject
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import androidx.compose.foundation.Canvas
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
+import java.io.File
+import java.net.Inet4Address
+import java.net.NetworkInterface
 
-
-private const val FTP_PREFS_NAME = "ftp_servers_prefs"
-private const val FTP_PREFS_KEY = "saved_servers_json"
-
-fun loadSavedFtpServers(context: Context): List<FtpConnectionConfig> {
-    val prefs = context.getSharedPreferences(FTP_PREFS_NAME, Context.MODE_PRIVATE)
-    val raw = prefs.getString(FTP_PREFS_KEY, null) ?: return emptyList()
-    return try {
-        val array = JSONArray(raw)
-        val list = mutableListOf<FtpConnectionConfig>()
-        for (i in 0 until array.length()) {
-            val obj = array.getJSONObject(i)
-            list.add(
-                FtpConnectionConfig(
-                    id = obj.optString("id"),
-                    name = obj.optString("name"),
-                    host = obj.optString("host"),
-                    port = obj.optInt("port", 21),
-                    username = obj.optString("username", "anonymous"),
-                    password = obj.optString("password", ""),
-                    useFtps = obj.optBoolean("useFtps", false)
-                )
-            )
-        }
-        list
-    } catch (_: Exception) {
-        emptyList()
-    }
-}
-
-fun saveFtpServers(context: Context, servers: List<FtpConnectionConfig>) {
-    val array = JSONArray()
-    for (s in servers) {
-        val obj = JSONObject().apply {
-            put("id", s.id)
-            put("name", s.name)
-            put("host", s.host)
-            put("port", s.port)
-            put("username", s.username)
-            put("password", s.password)
-            put("useFtps", s.useFtps)
-        }
-        array.put(obj)
-    }
-    context.getSharedPreferences(FTP_PREFS_NAME, Context.MODE_PRIVATE)
-        .edit()
-        .putString(FTP_PREFS_KEY, array.toString())
-        .apply()
-}
-
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NetworkFtpScreen() {
-    val context = LocalContext.current
-    val ftpRepository = remember { FtpRepository() }
-    var savedServers by remember { mutableStateOf(loadSavedFtpServers(context)) }
-    var activeConnection by remember { mutableStateOf<FtpConnectionConfig?>(null) }
-    var showAddEditDialog by remember { mutableStateOf(false) }
-    var editingServer by remember { mutableStateOf<FtpConnectionConfig?>(null) }
-
-    if (activeConnection != null) {
-        FtpRemoteBrowser(
-            config = activeConnection!!,
-            repository = ftpRepository,
-            onDisconnect = { activeConnection = null }
-        )
-    } else {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(16.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Połączenia FTP / FTPS",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Button(
-                    onClick = {
-                        editingServer = null
-                        showAddEditDialog = true
-                    }
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Dodaj serwer")
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            if (savedServers.isEmpty()) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Brak zapisanych serwerów FTP.\nKliknij „Dodaj serwer”, aby skonfigurować połączenie.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            } else {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    items(savedServers, key = { it.id }) { server ->
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { activeConnection = server },
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = server.name.ifBlank { server.host },
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(
-                                        text = "${if (server.useFtps) "ftps" else "ftp"}://${server.username}@${server.host}:${server.port}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                IconButton(
-                                    onClick = {
-                                        editingServer = server
-                                        showAddEditDialog = true
-                                    }
-                                ) {
-                                    Icon(Icons.Default.Edit, contentDescription = "Edytuj")
-                                }
-                                IconButton(
-                                    onClick = {
-                                        val updated = savedServers.filterNot { it.id == server.id }
-                                        savedServers = updated
-                                        saveFtpServers(context, updated)
-                                    }
-                                ) {
-                                    Icon(
-                                        Icons.Default.Delete,
-                                        contentDescription = "Usuń",
-                                        tint = MaterialTheme.colorScheme.error
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    if (showAddEditDialog) {
-        FtpConnectionDialog(
-            initial = editingServer,
-            onDismiss = { showAddEditDialog = false },
-            onSave = { config ->
-                val updated = if (editingServer == null) {
-                    savedServers + config
-                } else {
-                    savedServers.map { if (it.id == config.id) config else it }
-                }
-                savedServers = updated
-                saveFtpServers(context, updated)
-                showAddEditDialog = false
-            }
-        )
-    }
-}
-@Composable
-fun FtpConnectionDialog(
-    initial: FtpConnectionConfig?,
-    onDismiss: () -> Unit,
-    onSave: (FtpConnectionConfig) -> Unit
-) {
-    var name by remember { mutableStateOf(initial?.name ?: "") }
-    var host by remember { mutableStateOf(initial?.host ?: "") }
-    var portText by remember { mutableStateOf((initial?.port ?: 21).toString()) }
-    var username by remember { mutableStateOf(initial?.username ?: "anonymous") }
-    var password by remember { mutableStateOf(initial?.password ?: "") }
-    var useFtps by remember { mutableStateOf(initial?.useFtps ?: false) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "Nowy serwer FTP" else "Edytuj serwer FTP") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Nazwa (np. Mój NAS / Hosting)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = host,
-                    onValueChange = { host = it },
-                    label = { Text("Adres serwera (Host / IP)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = portText,
-                    onValueChange = { portText = it.filter { ch -> ch.isDigit() } },
-                    label = { Text("Port (domyślnie 21)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = username,
-                    onValueChange = { username = it },
-                    label = { Text("Użytkownik") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    label = { Text("Hasło") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Checkbox(checked = useFtps, onCheckedChange = { useFtps = it })
-                    Text("Użyj szyfrowania FTPS (TLS)")
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                enabled = host.isNotBlank(),
-                onClick = {
-                    val port = portText.toIntOrNull() ?: 21
-                    onSave(
-                        FtpConnectionConfig(
-                            id = initial?.id ?: System.currentTimeMillis().toString(),
-                            name = name.trim().ifBlank { host.trim() },
-                            host = host.trim(),
-                            port = port,
-                            username = username.trim(),
-                            password = password,
-                            useFtps = useFtps
-                        )
-                    )
-                }
-            ) {
-                Text("Zapisz")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Anuluj")
-            }
-        }
-    )
-}
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun FtpRemoteBrowser(
-    config: FtpConnectionConfig,
-    repository: FtpRepository,
-    onDisconnect: () -> Unit
+fun NetworkFtpScreen(
+    onBack: () -> Unit,
+    currentLocalDir: File = Environment.getExternalStorageDirectory()
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val pathStack = remember { mutableStateListOf<String>() }
-    val currentRemotePath = pathStack.lastOrNull() ?: "/"
 
-    var items by remember { mutableStateOf<List<FtpRemoteItem>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(true) }
-    var isTransferring by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var refreshTrigger by remember { mutableStateOf(0) }
+    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Serwer HTTP, 1 = Klient FTP
 
-    var showNewFolderDialog by remember { mutableStateOf(false) }
-    var newFolderName by remember { mutableStateOf("") }
-    var selectedItemForMenu by remember { mutableStateOf<FtpRemoteItem?>(null) }
-    var itemToRename by remember { mutableStateOf<FtpRemoteItem?>(null) }
-    var renameText by remember { mutableStateOf("") }
+    // Stan serwera HTTP
+    var httpServer by remember { mutableStateOf<LocalHttpServer?>(null) }
+    var isServerRunning by remember { mutableStateOf(false) }
+    var serverPort by remember { mutableStateOf("8080") }
+    var serverError by remember { mutableStateOf<String?>(null) }
 
-    val dateFormat = remember { SimpleDateFormat("d MMM yyyy HH:mm", Locale.getDefault()) }
+    // Stan klienta FTP
+    val ftpRepository = remember { FtpRepository() }
+    var ftpHost by remember { mutableStateOf("") }
+    var ftpPort by remember { mutableStateOf("21") }
+    var ftpUser by remember { mutableStateOf("anonymous") }
+    var ftpPass by remember { mutableStateOf("") }
+    var isFtpConnected by remember { mutableStateOf(false) }
+    var isFtpLoading by remember { mutableStateOf(false) }
+    var currentFtpPath by remember { mutableStateOf("/") }
+    var ftpFiles by remember { mutableStateOf<List<FileItem>>(emptyList()) }
+    var ftpError by remember { mutableStateOf<String?>(null) }
 
-    val uploadLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            scope.launch {
-                isTransferring = true
-                try {
-                    val fileName = resolveUriFileName(context, uri)
-                    repository.uploadUri(context, config, currentRemotePath, uri, fileName)
-                    Toast.makeText(context, "Wysłano: $fileName", Toast.LENGTH_SHORT).show()
-                    refreshTrigger++
-                } catch (e: Exception) {
-                    Toast.makeText(context, "Błąd wysyłania: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
-                } finally {
-                    isTransferring = false
-                }
+    // Sprzątanie zasobów przy opuszczeniu ekranu
+    DisposableEffect(Unit) {
+        onDispose {
+            try {
+                httpServer?.stop()
+            } catch (_: Exception) {
             }
+            ftpRepository.abortCurrentTransfer()
         }
     }
 
-    BackHandler {
-        if (pathStack.isNotEmpty()) {
-            pathStack.removeLast()
-        } else {
-            onDisconnect()
+    fun loadFtpDirectory(path: String) {
+        val portInt = ftpPort.toIntOrNull() ?: 21
+        isFtpLoading = true
+        ftpError = null
+        scope.launch {
+            ftpRepository.listFiles(
+                host = ftpHost.trim(),
+                port = portInt,
+                user = ftpUser.trim(),
+                pass = ftpPass,
+                remotePath = path
+            ).onSuccess { items ->
+                ftpFiles = items
+                currentFtpPath = path
+                isFtpConnected = true
+                isFtpLoading = false
+            }.onFailure { err ->
+                ftpError = err.message ?: "Błąd połączenia FTP"
+                isFtpLoading = false
+            }
         }
     }
-
-    LaunchedEffect(currentRemotePath, refreshTrigger) {
-        isLoading = true
-        errorMessage = null
-        try {
-            items = repository.listFiles(config, currentRemotePath)
-        } catch (e: Exception) {
-            errorMessage = e.localizedMessage ?: "Błąd połączenia z serwerem FTP"
-        } finally {
-            isLoading = false
-        }
-    }
-
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(
-                onClick = {
-                    if (pathStack.isNotEmpty()) pathStack.removeLast()
-                    else onDisconnect()
-                }
-            ) {
-                Icon(Icons.Default.ArrowBack, contentDescription = "Wstecz")
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = config.name,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = currentRemotePath,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            IconButton(onClick = { uploadLauncher.launch("*/*") }) {
-                Icon(Icons.Default.Add, contentDescription = "Wyślij plik")
-            }
-            IconButton(onClick = { newFolderName = ""; showNewFolderDialog = true }) {
-                NewFolderVectorIcon(tint = MaterialTheme.colorScheme.onSurface)
-            }
-
-            IconButton(onClick = { refreshTrigger++ }) {
-                Icon(Icons.Default.Refresh, contentDescription = "Odśwież")
-            }
-            IconButton(onClick = onDisconnect) {
-                Icon(Icons.Default.Close, contentDescription = "Rozłącz")
-            }
-        }
-
-        if (isTransferring) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-        }
-
-        HorizontalDivider()
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            when {
-                isLoading -> {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Sieć i udostępnianie") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Wstecz")
                     }
                 }
-                errorMessage != null -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
+            )
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+        ) {
+            TabRow(selectedTabIndex = selectedTab) {
+                Tab(
+                    selected = selectedTab == 0,
+                    onClick = { selectedTab = 0 },
+                    text = { Text("Serwer HTTP (Wi-Fi)") },
+                    icon = { Icon(Icons.Default.WifiTethering, contentDescription = null) }
+                )
+                Tab(
+                    selected = selectedTab == 1,
+                    onClick = { selectedTab = 1 },
+                    text = { Text("Klient FTP") },
+                    icon = { Icon(Icons.Default.CloudQueue, contentDescription = null) }
+                )
+            }
+
+            if (selectedTab == 0) {
+                // --- ZAKŁADKA 1: LOKALNY SERWER HTTP ---
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant
+                        )
                     ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Udostępnianie plików w przeglądarce",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Udostępniany katalog: ${currentLocalDir.absolutePath}",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+
+                            OutlinedTextField(
+                                value = serverPort,
+                                onValueChange = { if (it.length <= 5) serverPort = it.filter { c -> c.isDigit() } },
+                                label = { Text("Port serwera") },
+                                enabled = !isServerRunning,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            Button(
+                                onClick = {
+                                    if (isServerRunning) {
+                                        try {
+                                            httpServer?.stop()
+                                        } catch (_: Exception) {
+                                        }
+                                        httpServer = null
+                                        isServerRunning = false
+                                        serverError = null
+                                    } else {
+                                        val port = serverPort.toIntOrNull() ?: 8080
+                                        try {
+                                            val server = LocalHttpServer(port = port, rootDir = currentLocalDir)
+                                            server.start()
+                                            httpServer = server
+                                            isServerRunning = true
+                                            serverError = null
+                                        } catch (e: Exception) {
+                                            serverError = "Błąd startu serwera (port $port zajęty): ${e.message}"
+                                            isServerRunning = false
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (isServerRunning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                                )
+                            ) {
+                                Icon(
+                                    imageVector = if (isServerRunning) Icons.Default.Stop else Icons.Default.PlayArrow,
+                                    contentDescription = null
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(if (isServerRunning) "Zatrzymaj serwer" else "Uruchom serwer")
+                            }
+                        }
+                    }
+
+                    if (isServerRunning) {
+                        val localIp = remember { getLocalIpAddress() }
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer
+                            )
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Text(
+                                    text = "Serwer aktywny! Otwórz ten adres w przeglądarce:",
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = "http://$localIp:$serverPort",
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                        }
+                    }
+
+                    serverError?.let { errorMsg ->
                         Text(
-                            text = errorMessage!!,
+                            text = errorMsg,
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodyMedium
                         )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Button(onClick = { refreshTrigger++ }) {
-                            Text("Spróbuj ponownie")
+                    }
+                }
+            } else {
+                // --- ZAKŁADKA 2: KLIENT FTP ---
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp)
+                ) {
+                    if (!isFtpConnected) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            OutlinedTextField(
+                                value = ftpHost,
+                                onValueChange = { ftpHost = it },
+                                label = { Text("Adres hosta (np. 192.168.1.10)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = ftpPort,
+                                    onValueChange = { ftpPort = it.filter { c -> c.isDigit() } },
+                                    label = { Text("Port") },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.weight(0.3f)
+                                )
+                                OutlinedTextField(
+                                    value = ftpUser,
+                                    onValueChange = { ftpUser = it },
+                                    label = { Text("Użytkownik") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(0.7f)
+                                )
+                            }
+                            OutlinedTextField(
+                                value = ftpPass,
+                                onValueChange = { ftpPass = it },
+                                label = { Text("Hasło") },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            Button(
+                                onClick = {
+                                    if (ftpHost.isBlank()) {
+                                        ftpError = "Podaj adres hosta FTP"
+                                    } else {
+                                        loadFtpDirectory("/")
+                                    }
+                                },
+                                enabled = !isFtpLoading,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                if (isFtpLoading) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(20.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                }
+                                Text("Połącz z serwerem FTP")
+                            }
+
+                            ftpError?.let {
+                                Text(
+                                    text = it,
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
                         }
-                    }
-                }
-                items.isEmpty() -> {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("Ten katalog na serwerze jest pusty")
-                    }
-                }
-                else -> {
-                    LazyColumn(modifier = Modifier.fillMaxSize()) {
-                        items(items) { item ->
-                            val remoteItemPath = if (currentRemotePath == "/") "/${item.name}" else "$currentRemotePath/${item.name}"
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .combinedClickable(
-                                        onClick = {
-                                            if (item.isDirectory) {
-                                                pathStack.add(remoteItemPath)
-                                            } else {
+                    } else {
+                        // Widok połączonego serwera FTP
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Ścieżka: $currentFtpPath",
+                                style = MaterialTheme.typography.titleSmall,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = {
+                                ftpRepository.abortCurrentTransfer()
+                                isFtpConnected = false
+                                ftpFiles = emptyList()
+                            }) {
+                                Text("Rozłącz", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+
+                        if (isFtpLoading) {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
+
+                        ftpError?.let {
+                            Text(
+                                text = it,
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+
+                        LazyColumn(modifier = Modifier.fillMaxSize()) {
+                            if (currentFtpPath != "/") {
+                                item {
+                                    ListItem(
+                                        headlineContent = { Text(".. (Katalog nadrzędny)") },
+                                        leadingContent = { Icon(Icons.Default.Folder, contentDescription = null) },
+                                        modifier = Modifier.clickable {
+                                            val parent = currentFtpPath.trimEnd('/').substringBeforeLast('/', "/")
+                                                .let { if (it.isEmpty()) "/" else it }
+                                            loadFtpDirectory(parent)
+                                        }
+                                    )
+                                }
+                            }
+
+                            items(ftpFiles) { item ->
+                                ListItem(
+                                    headlineContent = { Text(item.name) },
+                                    supportingContent = {
+                                        if (!item.isDirectory) {
+                                            Text("${item.size / 1024} KB")
+                                        }
+                                    },
+                                    leadingContent = {
+                                        Icon(
+                                            imageVector = if (item.isDirectory) Icons.Default.Folder else Icons.Default.InsertDriveFile,
+                                            contentDescription = null
+                                        )
+                                    },
+                                    trailingContent = {
+                                        if (!item.isDirectory) {
+                                            IconButton(onClick = {
+                                                val destFile = File(currentLocalDir, item.name)
+                                                isFtpLoading = true
                                                 scope.launch {
-                                                    isTransferring = true
-                                                    try {
-                                                        val saved = repository.downloadFile(config, remoteItemPath, item.name)
+                                                    ftpRepository.downloadFile(
+                                                        host = ftpHost.trim(),
+                                                        port = ftpPort.toIntOrNull() ?: 21,
+                                                        user = ftpUser.trim(),
+                                                        pass = ftpPass,
+                                                        remoteFilePath = item.path,
+                                                        localDestination = destFile
+                                                    ).onSuccess {
+                                                        isFtpLoading = false
                                                         Toast.makeText(
                                                             context,
-                                                            "Pobrano do Download: ${saved.name}",
-                                                            Toast.LENGTH_LONG
+                                                            "Pobrano do: ${destFile.name}",
+                                                            Toast.LENGTH_SHORT
                                                         ).show()
-                                                    } catch (e: Exception) {
-                                                        Toast.makeText(
-                                                            context,
-                                                            "Błąd pobierania: ${e.localizedMessage}",
-                                                            Toast.LENGTH_LONG
-                                                        ).show()
-                                                    } finally {
-                                                        isTransferring = false
+                                                    }.onFailure { err ->
+                                                        isFtpLoading = false
+                                                        ftpError = "Błąd pobierania: ${err.message}"
                                                     }
                                                 }
+                                            }) {
+                                                Icon(Icons.Default.Download, contentDescription = "Pobierz")
                                             }
-                                        },
-                                        onLongClick = { selectedItemForMenu = item }
-                                    )
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                if (item.isDirectory) {
-                                    FolderVectorIcon(modifier = Modifier.size(36.dp))
-                                } else {
-                                    FileVectorIcon(fileName = item.name, modifier = Modifier.size(36.dp))
-                                }
-                                Spacer(modifier = Modifier.width(14.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = item.name,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = if (item.isDirectory) "Folder" else formatFileSize(item.size),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        if (item.timestamp > 0L) {
-                                            Text(
-                                                text = dateFormat.format(Date(item.timestamp)),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.clickable {
+                                        if (item.isDirectory) {
+                                            loadFtpDirectory(item.path)
                                         }
                                     }
-                                }
+                                )
                             }
                         }
                     }
@@ -536,176 +406,21 @@ fun FtpRemoteBrowser(
             }
         }
     }
-    selectedItemForMenu?.let { item ->
-        val remoteItemPath = if (currentRemotePath == "/") "/${item.name}" else "$currentRemotePath/${item.name}"
-        AlertDialog(
-            onDismissRequest = { selectedItemForMenu = null },
-            title = { Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            text = {
-                Column {
-                    if (!item.isDirectory) {
-                        MenuOptionItem(text = "Pobierz do Download") {
-                            selectedItemForMenu = null
-                            scope.launch {
-                                isTransferring = true
-                                try {
-                                    val saved = repository.downloadFile(config, remoteItemPath, item.name)
-                                    Toast.makeText(context, "Pobrano: ${saved.name}", Toast.LENGTH_LONG).show()
-                                } catch (e: Exception) {
-                                    Toast.makeText(context, "Błąd: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
-                                } finally {
-                                    isTransferring = false
-                                }
-                            }
-                        }
-                    }
-                    MenuOptionItem(text = "Zmień nazwę") {
-                        renameText = item.name
-                        itemToRename = item
-                        selectedItemForMenu = null
-                    }
-                    MenuOptionItem(text = "Usuń", isDestructive = true) {
-                        selectedItemForMenu = null
-                        scope.launch {
-                            isTransferring = true
-                            try {
-                                repository.deleteItem(config, remoteItemPath, item.isDirectory)
-                                refreshTrigger++
-                            } catch (e: Exception) {
-                                Toast.makeText(context, "Błąd usuwania: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
-                            } finally {
-                                isTransferring = false
-                            }
-                        }
-                    }
+}
+
+private fun getLocalIpAddress(): String {
+    try {
+        val interfaces = NetworkInterface.getNetworkInterfaces() ?: return "127.0.0.1"
+        for (intf in interfaces) {
+            if (!intf.isUp || intf.isLoopback) continue
+            val addresses = intf.inetAddresses
+            for (addr in addresses) {
+                if (!addr.isLoopbackAddress && addr is Inet4Address) {
+                    return addr.hostAddress ?: "127.0.0.1"
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { selectedItemForMenu = null }) { Text("Anuluj") }
             }
-        )
-    }
-    itemToRename?.let { target ->
-        AlertDialog(
-            onDismissRequest = { itemToRename = null },
-            title = { Text("Zmień nazwę") },
-            text = {
-                OutlinedTextField(
-                    value = renameText,
-                    onValueChange = { renameText = it },
-                    singleLine = true
-                )
-            },
-            confirmButton = {
-                Button(
-                    enabled = renameText.isNotBlank(),
-                    onClick = {
-                        val oldPath = if (currentRemotePath == "/") "/${target.name}" else "$currentRemotePath/${target.name}"
-                        val newPath = if (currentRemotePath == "/") "/${renameText.trim()}" else "$currentRemotePath/${renameText.trim()}"
-                        itemToRename = null
-                        scope.launch {
-                            isTransferring = true
-                            try {
-                                repository.renameItem(config, oldPath, newPath)
-                                refreshTrigger++
-                            } catch (e: Exception) {
-                                Toast.makeText(context, "Błąd: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
-                            } finally {
-                                isTransferring = false
-                            }
-                        }
-                    }
-                ) { Text("Zapisz") }
-            },
-            dismissButton = {
-                TextButton(onClick = { itemToRename = null }) { Text("Anuluj") }
-            }
-        )
-    }
-
-    if (showNewFolderDialog) {
-        AlertDialog(
-            onDismissRequest = { showNewFolderDialog = false },
-            title = { Text("Nowy folder na serwerze") },
-            text = {
-                OutlinedTextField(
-                    value = newFolderName,
-                    onValueChange = { newFolderName = it },
-                    placeholder = { Text("Nazwa folderu") },
-                    singleLine = true
-                )
-            },
-            confirmButton = {
-                Button(
-                    enabled = newFolderName.isNotBlank(),
-                    onClick = {
-                        val name = newFolderName.trim()
-                        showNewFolderDialog = false
-                        scope.launch {
-                            isTransferring = true
-                            try {
-                                repository.createFolder(config, currentRemotePath, name)
-                                refreshTrigger++
-                            } catch (e: Exception) {
-                                Toast.makeText(context, "Błąd: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
-                            } finally {
-                                isTransferring = false
-                            }
-                        }
-                    }
-                ) { Text("Utwórz") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showNewFolderDialog = false }) { Text("Anuluj") }
-            }
-        )
-    }
-}
-
-private fun resolveUriFileName(context: Context, uri: Uri): String {
-    context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-        val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-        if (nameIndex != -1 && cursor.moveToFirst()) {
-            val name = cursor.getString(nameIndex)
-            if (!name.isNullOrBlank()) return name
         }
+    } catch (_: Exception) {
     }
-    return uri.lastPathSegment?.substringAfterLast('/') ?: "plik_${System.currentTimeMillis()}"
-}
-
-@Composable
-fun NewFolderVectorIcon(tint: Color) {
-    Canvas(modifier = Modifier.size(22.dp)) {
-        val w = size.width
-        val h = size.height
-        val stroke = 3.5f
-
-        // Obrys folderu
-        drawRect(
-            color = tint,
-            topLeft = Offset(w * 0.1f, h * 0.25f),
-            size = Size(w * 0.8f, h * 0.6f),
-            style = Stroke(width = stroke)
-        )
-        // Zakładka (uszko) u góry folderu
-        drawRect(
-            color = tint,
-            topLeft = Offset(w * 0.1f, h * 0.15f),
-            size = Size(w * 0.35f, h * 0.12f),
-            style = Stroke(width = stroke)
-        )
-        // Znak "+" wewnątrz folderu
-        drawLine(
-            color = tint,
-            start = Offset(w * 0.5f, h * 0.42f),
-            end = Offset(w * 0.5f, h * 0.68f),
-            strokeWidth = stroke
-        )
-        drawLine(
-            color = tint,
-            start = Offset(w * 0.37f, h * 0.55f),
-            end = Offset(w * 0.63f, h * 0.55f),
-            strokeWidth = stroke
-        )
-    }
+    return "127.0.0.1"
 }
