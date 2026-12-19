@@ -40,6 +40,10 @@ import com.example.explorer.ui.VideoPlayerScreen
 import com.example.explorer.ui.theme.ExplorerTheme
 import java.util.Locale
 import com.example.explorer.ui.NetworkFtpScreen
+import androidx.compose.material.icons.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.KeyboardArrowRight
+import com.example.explorer.ui.VideoPlayerScreen
+
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -208,10 +212,11 @@ fun AppNavigation(
                                         enabled = canGoBack,
                                         modifier = Modifier.size(34.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = androidx.compose.material.icons.Icons.Default.KeyboardArrowLeft,
+                                                                                Icon(
+                                            imageVector = Icons.Default.KeyboardArrowLeft,
                                             contentDescription = "Cofnij"
                                         )
+
                                     }
                                     IconButton(
                                         onClick = { if (canGoForward) historyIndex++ },
@@ -219,9 +224,10 @@ fun AppNavigation(
                                         modifier = Modifier.size(34.dp)
                                     ) {
                                         Icon(
-                                            imageVector = androidx.compose.material.icons.Icons.Default.KeyboardArrowRight,
+                        imageVector = Icons.Default.KeyboardArrowRight,
                                             contentDescription = "Dalej"
                                         )
+
                                     }
                                 }
                             }
