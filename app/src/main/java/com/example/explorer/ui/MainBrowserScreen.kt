@@ -337,58 +337,35 @@ fun MainBrowserScreen(
                 )
             }
         },
-        bottomBar = {
+            bottomBar = {
             if (isSelectionMode) {
-                NavigationBar(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    tonalElevation = 8.dp
-                ) {
-                    NavigationBarItem(
-                        selected = false,
-                        onClick = {
-                            clipboard = ClipboardData(selectedPaths.toList(), ClipboardMode.COPY)
-                            selectedPaths.clear()
-                        },
-                        icon = { CopyVectorIcon(tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-                        label = { Text("Kopiuj") }
-                    )
-                    NavigationBarItem(
-                        selected = false,
-                        onClick = {
-                            clipboard = ClipboardData(selectedPaths.toList(), ClipboardMode.CUT)
-                            selectedPaths.clear()
-                        },
-                        icon = { CutVectorIcon(tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-                        label = { Text("Wytnij") }
-                    )
-                    NavigationBarItem(
-                        selected = false,
-                        onClick = {
-                            newZipName = if (selectedPaths.size == 1) {
-                                File(selectedPaths.first()).nameWithoutExtension + ".zip"
-                            } else {
-                                "Archiwum.zip"
-                            }
-                            showZipDialog = true
-                        },
-                        icon = { ZipVectorIcon(tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-                        label = { Text("ZIP") }
-                    )
-                    NavigationBarItem(
-                        selected = false,
-                        onClick = { showBatchDeleteDialog = true },
-                        icon = {
-                            Icon(
-                                Icons.Default.Delete,
-                                contentDescription = "Usuń",
-                                tint = MaterialTheme.colorScheme.error
-                            )
-                        },
-                        label = { Text("Usuń", color = MaterialTheme.colorScheme.error) }
-                    )
-                }
+                SelectionBottomBar(
+                    selectedPaths = selectedPaths.toList(),
+                    currentPath = currentPath,
+                    repository = repository,
+                    onClearSelection = { selectedPaths.clear() },
+                    onCopy = {
+                        clipboard = ClipboardData(selectedPaths.toList(), ClipboardMode.COPY)
+                        selectedPaths.clear()
+                    },
+                    onCut = {
+                        clipboard = ClipboardData(selectedPaths.toList(), ClipboardMode.CUT)
+                        selectedPaths.clear()
+                    },
+                    onOpenZipDialog = {
+                        newZipName = if (selectedPaths.size == 1) {
+                            File(selectedPaths.first()).nameWithoutExtension + ".zip"
+                        } else {
+                            "Archiwum.zip"
+                        }
+                        showZipDialog = true
+                    },
+                    onOpenBatchDeleteDialog = { showBatchDeleteDialog = true },
+                    onRefresh = { refreshTrigger++ }
+                )
             }
         },
+
         floatingActionButton = {
             clipboard?.let { data ->
                 ExtendedFloatingActionButton(
