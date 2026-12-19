@@ -33,6 +33,12 @@ import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+
 
 private const val FTP_PREFS_NAME = "ftp_servers_prefs"
 private const val FTP_PREFS_KEY = "saved_servers_json"
@@ -407,8 +413,9 @@ fun FtpRemoteBrowser(
                 Icon(Icons.Default.Add, contentDescription = "Wyślij plik")
             }
             IconButton(onClick = { newFolderName = ""; showNewFolderDialog = true }) {
-                Icon(Icons.Default.CreateNewFolder, contentDescription = "Nowy folder")
+                NewFolderVectorIcon(tint = MaterialTheme.colorScheme.onSurface)
             }
+
             IconButton(onClick = { refreshTrigger++ }) {
                 Icon(Icons.Default.Refresh, contentDescription = "Odśwież")
             }
@@ -664,4 +671,41 @@ private fun resolveUriFileName(context: Context, uri: Uri): String {
         }
     }
     return uri.lastPathSegment?.substringAfterLast('/') ?: "plik_${System.currentTimeMillis()}"
+}
+
+@Composable
+fun NewFolderVectorIcon(tint: Color) {
+    Canvas(modifier = Modifier.size(22.dp)) {
+        val w = size.width
+        val h = size.height
+        val stroke = 3.5f
+
+        // Obrys folderu
+        drawRect(
+            color = tint,
+            topLeft = Offset(w * 0.1f, h * 0.25f),
+            size = Size(w * 0.8f, h * 0.6f),
+            style = Stroke(width = stroke)
+        )
+        // Zakładka (uszko) u góry folderu
+        drawRect(
+            color = tint,
+            topLeft = Offset(w * 0.1f, h * 0.15f),
+            size = Size(w * 0.35f, h * 0.12f),
+            style = Stroke(width = stroke)
+        )
+        // Znak "+" wewnątrz folderu
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.5f, h * 0.42f),
+            end = Offset(w * 0.5f, h * 0.68f),
+            strokeWidth = stroke
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.37f, h * 0.55f),
+            end = Offset(w * 0.63f, h * 0.55f),
+            strokeWidth = stroke
+        )
+    }
 }
