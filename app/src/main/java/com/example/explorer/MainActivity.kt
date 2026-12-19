@@ -156,6 +156,27 @@ fun AppNavigation(
     var selectedTab by rememberSaveable { mutableStateOf(0) }
     var activeVideoUriString by rememberSaveable { mutableStateOf<String?>(null) }
 
+    val historyList = rememberSaveable(
+        saver = androidx.compose.runtime.saveable.listSaver(
+            save = { it.toList() },
+            restore = { mutableStateListOf(*it.toTypedArray()) }
+        )
+    ) { mutableStateListOf(rootPath) }
+    var historyIndex by rememberSaveable { mutableStateOf(0) }
+
+    val currentBrowserPath = historyList.getOrElse(historyIndex) { rootPath }
+    val canGoBack = selectedTab == 0 && historyIndex > 0
+    val canGoForward = selectedTab == 0 && historyIndex < historyList.lastIndex
+
+    fun navigateToPath(newPath: String) {
+        if (newPath == currentBrowserPath) return
+        while (historyList.size > historyIndex + 1) {
+            historyList.removeLast()
+        }
+        historyList.add(newPath)
+        historyIndex = historyList.lastIndex
+    }
+
     val storageInfo = remember(selectedTab) { repository.getStorageInfo() }
     val (totalBytes, freeBytes) = storageInfo
     val usedBytes = totalBytes - freeBytes
@@ -174,11 +195,36 @@ fun AppNavigation(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(end = 16.dp),
+                                .padding(end = 8.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(text = "Explorer")
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(text = "Explorer")
+                                if (selectedTab == 0) {
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    IconButton(
+                                        onClick = { if (canGoBack) historyIndex-- },
+                                        enabled = canGoBack,
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = androidx.compose.material.icons.Icons.Default.KeyboardArrowLeft,
+                                            contentDescription = "Cofnij"
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { if (canGoForward) historyIndex++ },
+                                        enabled = canGoForward,
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = androidx.compose.material.icons.Icons.Default.KeyboardArrowRight,
+                                            contentDescription = "Dalej"
+                                        )
+                                    }
+                                }
+                            }
 
                             Column(horizontalAlignment = Alignment.End) {
                                 Text(
@@ -190,7 +236,7 @@ fun AppNavigation(
                                 LinearProgressIndicator(
                                     progress = { storageProgress },
                                     modifier = Modifier
-                                        .width(110.dp)
+                                        .width(96.dp)
                                         .height(5.dp)
                                         .clip(RoundedCornerShape(3.dp))
                                 )
@@ -224,6 +270,10 @@ fun AppNavigation(
                 if (selectedTab == 0) {
                     MainBrowserScreen(
                         rootPath = rootPath,
+                        currentPath = currentBrowserPath,
+                        canGoBack = canGoBack,
+                        onNavigateTo = { targetPath -> navigateToPath(targetPath) },
+                        onGoBack = { if (canGoBack) historyIndex-- },
                         repository = repository,
                         onVideoClick = { uri -> activeVideoUriString = uri.toString() }
                     )

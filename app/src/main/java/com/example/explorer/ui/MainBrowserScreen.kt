@@ -81,17 +81,14 @@ enum class SortType { NAME, SIZE, DATE }
 @Composable
 fun MainBrowserScreen(
     rootPath: String,
+    currentPath: String,
+    canGoBack: Boolean,
+    onNavigateTo: (String) -> Unit,
+    onGoBack: () -> Unit,
     repository: FileRepository,
     onVideoClick: (Uri) -> Unit
-) {
+    ) {
     val context = LocalContext.current
-    val pathStack = rememberSaveable(
-        saver = listSaver(
-            save = { it.toList() },
-            restore = { mutableStateListOf(*it.toTypedArray()) }
-        )
-    ) { mutableStateListOf<String>() }
-    val currentPath = pathStack.lastOrNull() ?: rootPath
 
     var rawFileItems by remember { mutableStateOf<List<FileItem>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
@@ -154,16 +151,17 @@ fun MainBrowserScreen(
         }
     }
 
-    BackHandler(enabled = pathStack.isNotEmpty() || isSearching || isSelectionMode) {
+    BackHandler(enabled = canGoBack || isSearching || isSelectionMode) {
         when {
             isSelectionMode -> selectedPaths.clear()
             isSearching -> { isSearching = false; searchQuery = "" }
             else -> {
                 selectedPaths.clear()
-                pathStack.removeLast()
+                onGoBack()
             }
         }
     }
+
 
     val breadcrumbSegments = remember(currentPath, rootPath) {
         val segments = mutableListOf<Pair<String, String>>()
@@ -251,16 +249,12 @@ fun MainBrowserScreen(
                                         style = if (isLast) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
                                         color = if (isLast) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
                                         modifier = Modifier
-                                            .clickable(!isLast) {
+                                        
+                                                                 .clickable(!isLast) {
                                                 selectedPaths.clear()
-                                                if (fullPath == rootPath) pathStack.clear()
-                                                else {
-                                                    val targetIndex = pathStack.indexOf(fullPath)
-                                                    if (targetIndex != -1) {
-                                                        while (pathStack.size > targetIndex + 1) pathStack.removeLast()
-                                                    }
-                                                }
+                                                onNavigateTo(fullPath)
                                             }
+
                                             .padding(vertical = 4.dp, horizontal = 2.dp)
                                     )
                                     if (!isLast) {
@@ -274,17 +268,18 @@ fun MainBrowserScreen(
                             }
                         }
                     },
-                    navigationIcon = {
-                        if (pathStack.isNotEmpty() || isSearching) {
+                                        navigationIcon = {
+                        if (canGoBack || isSearching) {
                             IconButton(onClick = {
                                 if (isSearching) {
                                     isSearching = false; searchQuery = ""
                                 } else {
-                                    selectedPaths.clear(); pathStack.removeLast()
+                                    selectedPaths.clear(); onGoBack()
                                 }
                             }) { Icon(Icons.Default.ArrowBack, contentDescription = "Wstecz") }
                         }
                     },
+
                     actions = {
                         if (isSearching) {
                             IconButton(onClick = { searchQuery = "" }) {
@@ -465,19 +460,12 @@ fun MainBrowserScreen(
                                 isSearching = false; searchQuery = ""
                             }
                             val ext = item.name.substringAfterLast('.', "").lowercase()
-                            when {
+                                                when {
                                 item.isDirectory -> {
                                     selectedPaths.clear()
-                                    pathStack.add(fullPath)
+                                    onNavigateTo(fullPath)
                                 }
-                                com.example.explorer.utils.CompressionUtils.isArchiveFile(item.name) -> zipFileNameToUnzip = item.name
 
-                                ext == "pdf" -> pdfFilePathToView = fullPath
-                                isImageFile(item.name) -> imageFilePathToView = fullPath
-                                isTextFile(item.name) -> textFilePathToEdit = fullPath
-                                isMediaFile(item.name) -> onVideoClick(item.uri)
-                                else -> openFileWith(context, File(fullPath))
-                            }
                         }
                     )
                 }
