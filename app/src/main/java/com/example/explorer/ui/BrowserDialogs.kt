@@ -227,3 +227,87 @@ fun CompressZipDialog(
         }
     )
 }
+@androidx.compose.runtime.Composable
+fun PdfViewerDialog(file: java.io.File, onDismiss: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.runtime.LaunchedEffect(file) {
+        openFileWith(context, file)
+        onDismiss()
+    }
+}
+
+@androidx.compose.runtime.Composable
+fun ImageViewerDialog(file: java.io.File, onDismiss: () -> Unit) {
+    val bitmap = androidx.compose.runtime.remember(file) {
+        android.graphics.BitmapFactory.decodeFile(file.absolutePath)
+    }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { androidx.compose.material3.Text(file.name, maxLines = 1) },
+        text = {
+            if (bitmap != null) {
+                androidx.compose.foundation.Image(
+                    bitmap = androidx.compose.ui.graphics.asImageBitmap(bitmap),
+                    contentDescription = file.name,
+                    modifier = androidx.compose.ui.Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 400.dp)
+                )
+            } else {
+                androidx.compose.material3.Text("Nie można wczytać obrazu")
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = onDismiss) {
+                androidx.compose.material3.Text("Zamknij")
+            }
+        }
+    )
+}
+
+@androidx.compose.runtime.Composable
+fun TextEditorDialog(file: java.io.File, onDismiss: () -> Unit, onSaved: () -> Unit = {}) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var content by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf(
+            try {
+                if (file.length() > 512 * 1024) "Plik jest zbyt duży do edycji w oknie (> 512 KB)"
+                else file.readText()
+            } catch (e: Exception) {
+                "Błąd odczytu: ${e.message}"
+            }
+        )
+    }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { androidx.compose.material3.Text(file.name, maxLines = 1) },
+        text = {
+            androidx.compose.material3.OutlinedTextField(
+                value = content,
+                onValueChange = { content = it },
+                modifier = androidx.compose.ui.Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 200.dp, max = 380.dp)
+            )
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = {
+                try {
+                    file.writeText(content)
+                    android.widget.Toast.makeText(context, "Zapisano", android.widget.Toast.LENGTH_SHORT).show()
+                    onSaved()
+                    onDismiss()
+                } catch (e: Exception) {
+                    android.widget.Toast.makeText(context, "Błąd zapisu: ${e.message}", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }) {
+                androidx.compose.material3.Text("Zapisz")
+            }
+        },
+        dismissButton = {
+            androidx.compose.material3.TextButton(onClick = onDismiss) {
+                androidx.compose.material3.Text("Zamknij")
+            }
+        }
+    )
+}

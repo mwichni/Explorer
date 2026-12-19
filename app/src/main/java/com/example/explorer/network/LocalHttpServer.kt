@@ -1,108 +1,118 @@
 package com.example.explorer.network
 
-import fi.iki.elonen.NanoHTTPD
 import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.BufferedReader
 import java.io.File
 import java.io.FileInputStream
+import java.io.InputStreamReader
+import java.net.ServerSocket
+import java.net.Socket
 import java.net.URLDecoder
 import java.net.URLEncoder
+import java.util.concurrent.Executors
 
 class LocalHttpServer(
-    port: Int = 8080,
+    private val port: Int = 8080,
     private val rootDir: File
-) : NanoHTTPD(port) {
+) {
+    private var serverSocket: ServerSocket? = null
+    private val executor = Executors.newCachedThreadPool()
+    @Volatile private var isRunning = false
 
-    override fun serve(session: IHTTPSession): Response {
-        return try {
-            val rawUri = session.uri ?: "/"
-            val decodedUri = URLDecoder.decode(rawUri, "UTF-8")
-            val requestedFile = File(rootDir, decodedUri.removePrefix("/"))
-
-            // Zabezpieczenie przed wyjściem poza katalog główny (Directory Traversal)
-            val canonicalRoot = rootDir.canonicalPath
-            val canonicalTarget = requestedFile.canonicalPath
-            if (!canonicalTarget.startsWith(canonicalRoot)) {
-                return newFixedLengthResponse(
-                    Response.Status.FORBIDDEN,
-                    MIME_PLAINTEXT,
-                    "403 Forbidden: Brak dostępu"
-                )
-            }
-
-            if (!requestedFile.exists()) {
-                return newFixedLengthResponse(
-                    Response.Status.NOT_FOUND,
-                    MIME_PLAINTEXT,
-                    "404 Not Found: Plik nie istnieje"
-                )
-            }
-
-            if (requestedFile.isDirectory) {
-                return generateDirectoryListing(requestedFile, decodedUri)
-            }
-
-            serveFileWithRangeSupport(session, requestedFile)
-        } catch (e: Exception) {
-            newFixedLengthResponse(
-                Response.Status.INTERNAL_ERROR,
-                MIME_PLAINTEXT,
-                "500 Internal Server Error: ${e.message}"
-            )
-        }
-    }
-
-    private fun serveFileWithRangeSupport(session: IHTTPSession, file: File): Response {
-        val mimeType = getMimeTypeForFile(file.name)
-        val fileLen = file.length()
-        val rangeHeader = session.headers["range"]
-
-        return if (rangeHeader != null && rangeHeader.startsWith("bytes=")) {
-            val parts = rangeHeader.removePrefix("bytes=").split("-")
-            val start = parts.getOrNull(0)?.toLongOrNull() ?: 0L
-            val end = parts.getOrNull(1)?.toLongOrNull() ?: (fileLen - 1)
-            val contentLength = (end - start + 1).coerceAtLeast(0L)
-
-            val fis = FileInputStream(file)
-            fis.skip(start)
-            val bis = BufferedInputStream(fis, 64 * 1024)
-
-            newFixedLengthResponse(Response.Status.PARTIAL_CONTENT, mimeType, bis, contentLength).apply {
-                addHeader("Content-Range", "bytes $start-$end/$fileLen")
-                addHeader("Accept-Ranges", "bytes")
-            }
-        } else {
-            val bis = BufferedInputStream(FileInputStream(file), 64 * 1024)
-            newFixedLengthResponse(Response.Status.OK, mimeType, bis, fileLen).apply {
-                addHeader("Accept-Ranges", "bytes")
+    fun start() {
+        if (isRunning) return
+        serverSocket = ServerSocket(port)
+        isRunning = true
+        executor.execute {
+            while (isRunning) {
+                try {
+                    val client = serverSocket?.accept() ?: break
+                    executor.execute { handleClient(client) }
+                } catch (_: Exception) {
+                    if (!isRunning) break
+                }
             }
         }
     }
 
-    private fun generateDirectoryListing(dir: File, currentUri: String): Response {
-        val sb = StringBuilder()
-        sb.append("<!DOCTYPE html><html><head><meta charset='utf-8'>")
-        sb.append("<meta name='viewport' content='width=device-width, initial-scale=1'>")
-        sb.append("<title>Explorer - $currentUri</title>")
-        sb.append("<style>body{font-family:sans-serif;padding:16px;background:#121212;color:#eee;}")
-        sb.append("a{color:#64B5F6;text-decoration:none;display:block;padding:10px 0;border-bottom:1px solid #333;}")
-        sb.append("a:hover{background:#1E1E1E;}</style></head><body>")
-        sb.append("<h3>Katalog: $currentUri</h3>")
+    fun stop() {
+        isRunning = false
+        try {
+            serverSocket?.close()
+        } catch (_: Exception) {
+        }
+        executor.shutdownNow()
+    }
 
+    private fun handleClient(socket: Socket) {
+        socket.use { client ->
+            try {
+                val reader = BufferedReader(InputStreamReader(client.getInputStream()))
+                val requestLine = reader.readLine() ?: return
+                val parts = requestLine.split(" ")
+                if (parts.size < 2 || parts[0] != "GET") return
+
+                val rawUri = parts[1].substringBefore("?")
+                val decodedUri = URLDecoder.decode(rawUri, "UTF-8")
+                val targetFile = File(rootDir, decodedUri.removePrefix("/"))
+
+                val out = BufferedOutputStream(client.getOutputStream())
+
+                if (!targetFile.canonicalPath.startsWith(rootDir.canonicalPath)) {
+                    sendTextResponse(out, "403 Forbidden", "Brak dostępu")
+                    return
+                }
+                if (!targetFile.exists()) {
+                    sendTextResponse(out, "404 Not Found", "Plik nie istnieje")
+                    return
+                }
+
+                if (targetFile.isDirectory) {
+                    val html = buildDirectoryHtml(targetFile, decodedUri)
+                    val bytes = html.toByteArray(Charsets.UTF_8)
+                    val header = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n"
+                    out.write(header.toByteArray(Charsets.UTF_8))
+                    out.write(bytes)
+                    out.flush()
+                } else {
+                    val fileLen = targetFile.length()
+                    val encodedName = URLEncoder.encode(targetFile.name, "UTF-8").replace("+", "%20")
+                    val header = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=\"$encodedName\"\r\nContent-Length: $fileLen\r\nConnection: close\r\n\r\n"
+                    out.write(header.toByteArray(Charsets.UTF_8))
+                    BufferedInputStream(FileInputStream(targetFile), 64 * 1024).use { input ->
+                        input.copyTo(out, 64 * 1024)
+                    }
+                    out.flush()
+                }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun sendTextResponse(out: BufferedOutputStream, status: String, message: String) {
+        val bytes = message.toByteArray(Charsets.UTF_8)
+        val header = "HTTP/1.1 $status\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n"
+        out.write(header.toByteArray(Charsets.UTF_8))
+        out.write(bytes)
+        out.flush()
+    }
+
+    private fun buildDirectoryHtml(dir: File, currentUri: String): String {
+        val sb = StringBuilder("<!DOCTYPE html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>")
+        sb.append("<style>body{font-family:sans-serif;background:#121212;color:#eee;padding:16px}a{color:#64B5F6;display:block;padding:10px 0;border-bottom:1px solid #333;text-decoration:none}</style></head><body>")
+        sb.append("<h3>$currentUri</h3>")
         if (currentUri != "/") {
-            val parentUri = currentUri.trimEnd('/').substringBeforeLast('/', "/")
-                .let { if (it.isEmpty()) "/" else it }
-            sb.append("<a href='$parentUri'>📁 .. (Wstecz)</a>")
+            val parent = currentUri.trimEnd('/').substringBeforeLast('/', "/").let { if (it.isEmpty()) "/" else it }
+            sb.append("<a href='$parent'>📁 .. (Wstecz)</a>")
         }
-
         val files = dir.listFiles()?.sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() })) ?: emptyList()
-        for (file in files) {
-            val encodedName = URLEncoder.encode(file.name, "UTF-8").replace("+", "%20")
-            val link = if (currentUri.endsWith("/")) "$currentUri$encodedName" else "$currentUri/$encodedName"
-            val icon = if (file.isDirectory) "📁" else "📄"
-            sb.append("<a href='$link'>$icon ${file.name}</a>")
+        for (f in files) {
+            val encoded = URLEncoder.encode(f.name, "UTF-8").replace("+", "%20")
+            val link = if (currentUri.endsWith("/")) "$currentUri$encoded" else "$currentUri/$encoded"
+            sb.append("<a href='$link'>${if (f.isDirectory) "📁" else "📄"} ${f.name}</a>")
         }
-
         sb.append("</body></html>")
-        return newFixedLengthResponse(Response.Status.OK, "text/html", sb.toString())
+        return sb.toString()
     }
 }
