@@ -1,17 +1,12 @@
 package com.example.explorer.ui
 
-import android.content.Context
-import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
-import android.webkit.MimeTypeMap
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -40,13 +35,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -56,15 +48,11 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.core.content.FileProvider
-import androidx.media3.common.MediaItem
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.PlayerView
 import com.example.explorer.data.FileItem
 import com.example.explorer.repository.FileRepository
+import com.example.explorer.utils.CompressionUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -87,7 +75,7 @@ fun MainBrowserScreen(
     onGoBack: () -> Unit,
     repository: FileRepository,
     onVideoClick: (Uri) -> Unit
-    ) {
+) {
     val context = LocalContext.current
 
     var rawFileItems by remember { mutableStateOf<List<FileItem>>(emptyList()) }
@@ -120,6 +108,7 @@ fun MainBrowserScreen(
     var showBatchDeleteDialog by rememberSaveable { mutableStateOf(false) }
     var showZipDialog by rememberSaveable { mutableStateOf(false) }
     var newZipName by rememberSaveable { mutableStateOf("") }
+
     LaunchedEffect(currentPath, searchQuery, refreshTrigger, showHiddenFiles) {
         isLoading = true
         errorMessage = null
@@ -162,7 +151,6 @@ fun MainBrowserScreen(
         }
     }
 
-
     val breadcrumbSegments = remember(currentPath, rootPath) {
         val segments = mutableListOf<Pair<String, String>>()
         segments.add(Pair("Pamięć wewnętrzna", rootPath))
@@ -179,7 +167,6 @@ fun MainBrowserScreen(
         }
         segments
     }
-
     Scaffold(
         topBar = {
             if (isSelectionMode) {
@@ -210,7 +197,6 @@ fun MainBrowserScreen(
                         }) {
                             Icon(Icons.Default.CheckCircle, contentDescription = "Zaznacz wszystko")
                         }
-
                         IconButton(onClick = {
                             val allPaths = fileItems.map { "$currentPath/${it.name}" }
                             val inverted = allPaths.filter { !selectedPaths.contains(it) }
@@ -249,12 +235,10 @@ fun MainBrowserScreen(
                                         style = if (isLast) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
                                         color = if (isLast) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
                                         modifier = Modifier
-                                        
-                                                                 .clickable(!isLast) {
+                                            .clickable(!isLast) {
                                                 selectedPaths.clear()
                                                 onNavigateTo(fullPath)
                                             }
-
                                             .padding(vertical = 4.dp, horizontal = 2.dp)
                                     )
                                     if (!isLast) {
@@ -268,7 +252,7 @@ fun MainBrowserScreen(
                             }
                         }
                     },
-                                        navigationIcon = {
+                    navigationIcon = {
                         if (canGoBack || isSearching) {
                             IconButton(onClick = {
                                 if (isSearching) {
@@ -279,7 +263,6 @@ fun MainBrowserScreen(
                             }) { Icon(Icons.Default.ArrowBack, contentDescription = "Wstecz") }
                         }
                     },
-
                     actions = {
                         if (isSearching) {
                             IconButton(onClick = { searchQuery = "" }) {
@@ -289,11 +272,9 @@ fun MainBrowserScreen(
                             IconButton(onClick = { isSearching = true }) {
                                 Icon(Icons.Default.Search, contentDescription = "Szukaj")
                             }
-
                             IconButton(onClick = { isGridView = !isGridView }) {
                                 ViewModeIcon(isGridView = isGridView, tint = MaterialTheme.colorScheme.onSurface)
                             }
-
                             Box {
                                 IconButton(onClick = { showSortMenu = true }) {
                                     Icon(Icons.Default.MoreVert, contentDescription = "Więcej")
@@ -332,7 +313,7 @@ fun MainBrowserScreen(
                 )
             }
         },
-            bottomBar = {
+        bottomBar = {
             if (isSelectionMode) {
                 SelectionBottomBar(
                     selectedPaths = selectedPaths.toList(),
@@ -360,7 +341,6 @@ fun MainBrowserScreen(
                 )
             }
         },
-
         floatingActionButton = {
             clipboard?.let { data ->
                 ExtendedFloatingActionButton(
@@ -460,16 +440,21 @@ fun MainBrowserScreen(
                                 isSearching = false; searchQuery = ""
                             }
                             val ext = item.name.substringAfterLast('.', "").lowercase()
-                                                when {
+                            when {
                                 item.isDirectory -> {
                                     selectedPaths.clear()
                                     onNavigateTo(fullPath)
                                 }
-
+                                CompressionUtils.isArchiveFile(item.name) -> zipFileNameToUnzip = item.name
+                                ext == "pdf" -> pdfFilePathToView = fullPath
+                                isImageFile(item.name) -> imageFilePathToView = fullPath
+                                isTextFile(item.name) -> textFilePathToEdit = fullPath
+                                isMediaFile(item.name) -> onVideoClick(item.uri)
+                                else -> openFileWith(context, File(fullPath))
+                            }
                         }
                     )
                 }
-
                 if (showBatchDeleteDialog) {
                     AlertDialog(
                         onDismissRequest = { showBatchDeleteDialog = false },
@@ -494,22 +479,24 @@ fun MainBrowserScreen(
                         dismissButton = { TextButton(onClick = { showBatchDeleteDialog = false }) { Text("Anuluj") } }
                     )
                 }
+
                 if (showZipDialog) {
                     AlertDialog(
                         onDismissRequest = { showZipDialog = false },
-                        title = { Text("Spakuj do ZIP") },
+                        title = { Text("Spakuj do archiwum") },
                         text = {
                             TextField(
                                 value = newZipName,
                                 onValueChange = { newZipName = it },
-                                placeholder = { Text("Nazwa archiwum (.zip)") },
+                                placeholder = { Text("Nazwa (.zip lub .7z)") },
                                 singleLine = true
                             )
                         },
                         confirmButton = {
                             Button(onClick = {
                                 if (newZipName.isNotBlank()) {
-                                    val finalName = if (newZipName.endsWith(".zip", ignoreCase = true)) newZipName else "$newZipName.zip"
+                                    val lower = newZipName.lowercase()
+                                    val finalName = if (lower.endsWith(".zip") || lower.endsWith(".7z")) newZipName else "$newZipName.zip"
                                     val filesToZip = selectedPaths.map { File(it) }
                                     selectedPaths.clear()
                                     showZipDialog = false
@@ -518,7 +505,7 @@ fun MainBrowserScreen(
                                         withContext(Dispatchers.IO) {
                                             try {
                                                 val targetZip = File(currentPath, finalName)
-                                                com.example.explorer.utils.CompressionUtils.zipFiles(filesToZip, targetZip)
+                                                CompressionUtils.zipFiles(filesToZip, targetZip)
                                             } catch (e: Exception) {
                                                 e.printStackTrace()
                                             }
@@ -533,14 +520,13 @@ fun MainBrowserScreen(
                     )
                 }
 
-                                zipFileNameToUnzip?.let { zipName ->
+                zipFileNameToUnzip?.let { zipName ->
                     ZipViewerDialog(
                         file = File("$currentPath/$zipName"),
                         onDismiss = { zipFileNameToUnzip = null },
                         onExtracted = { refreshTrigger++ }
                     )
                 }
-
 
                 imageFilePathToView?.let { path ->
                     val folderImages = remember(fileItems, currentPath) {
@@ -770,11 +756,10 @@ fun FileListView(
                 }
             }
         }
-
         selectedItemNameForMenu?.let { itemName ->
             val fullPath = "$currentPath/$itemName"
             val fileObj = File(fullPath)
-            val isZip = com.example.explorer.utils.CompressionUtils.isArchiveFile(itemName)
+            val isArchive = CompressionUtils.isArchiveFile(itemName)
 
             AlertDialog(
                 onDismissRequest = { selectedItemNameForMenu = null },
@@ -804,8 +789,8 @@ fun FileListView(
                             onClipboardAction(fullPath, ClipboardMode.CUT)
                             selectedItemNameForMenu = null
                         }
-                        if (isZip && !fileObj.isDirectory) {
-                            MenuOptionItem(text = "Rozpakuj") {
+                        if (isArchive && !fileObj.isDirectory) {
+                            MenuOptionItem(text = "Podgląd / Rozpakuj") {
                                 onUnzipSingle(FileItem(name = itemName, uri = Uri.fromFile(fileObj), isDirectory = false))
                                 selectedItemNameForMenu = null
                             }
@@ -871,270 +856,6 @@ fun FileListView(
         }
     }
 }
-
-fun openFileWith(context: Context, file: File) {
-    try {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
-        val mimeType = MimeTypeMap.getSingleton()
-            .getMimeTypeFromExtension(file.extension.lowercase()) ?: "*/*"
-
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, mimeType)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        val chooser = Intent.createChooser(intent, "Otwórz za pomocą")
-        context.startActivity(chooser)
-    } catch (e: Exception) {
-        Toast.makeText(context, "Brak aplikacji do otwarcia tego pliku", Toast.LENGTH_SHORT).show()
-    }
-}
-
-fun openInNewWindow(context: Context, file: File) {
-    try {
-        com.example.explorer.ViewerActivity.launchInNewWindow(context, file)
-    } catch (e: Exception) {
-        Toast.makeText(context, "Nie można otworzyć w nowym oknie", Toast.LENGTH_SHORT).show()
-    }
-}
-
-private val thumbnailCache = android.util.LruCache<String, Bitmap>(40 * 1024 * 1024)
-private val thumbnailSemaphore = kotlinx.coroutines.sync.Semaphore(4)
-
-@Composable
-fun FileItemThumbnail(
-    item: FileItem,
-    currentPath: String,
-    iconSize: androidx.compose.ui.unit.Dp,
-    isFullCard: Boolean = false
-) {
-    val isImage = isImageFile(item.name)
-
-    if (isImage) {
-        val fullPath = "$currentPath/${item.name}"
-        val cacheKey = "${fullPath}_$isFullCard"
-        var bitmap by remember(cacheKey) { mutableStateOf<Bitmap?>(thumbnailCache.get(cacheKey)) }
-
-        LaunchedEffect(cacheKey) {
-            if (bitmap == null) {
-                withContext(Dispatchers.IO) {
-                    thumbnailSemaphore.acquire()
-                    try {
-                        val cached = thumbnailCache.get(cacheKey)
-                        if (cached != null) {
-                            bitmap = cached
-                            return@withContext
-                        }
-
-                        val imgFile = File(fullPath)
-                        if (imgFile.exists()) {
-                            val targetPx = if (isFullCard) 360 else 140
-                            val decoded: Bitmap? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                                val source = ImageDecoder.createSource(imgFile)
-                                ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-                                    val w = info.size.width
-                                    val h = info.size.height
-                                    if (w > 0 && h > 0) {
-                                        val scale = targetPx.toFloat() / maxOf(w, h).toFloat()
-                                        if (scale < 1f) {
-                                            decoder.setTargetSize(
-                                                (w * scale).toInt().coerceAtLeast(1),
-                                                (h * scale).toInt().coerceAtLeast(1)
-                                            )
-                                        }
-                                    }
-                                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                                }
-                            } else {
-                                val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                                android.graphics.BitmapFactory.decodeFile(imgFile.absolutePath, options)
-                                var sampleSize = 1
-                                while (options.outHeight / sampleSize > targetPx * 2 || options.outWidth / sampleSize > targetPx * 2) {
-                                    sampleSize *= 2
-                                }
-                                options.inSampleSize = sampleSize
-                                options.inJustDecodeBounds = false
-                                android.graphics.BitmapFactory.decodeFile(imgFile.absolutePath, options)
-                            }
-
-                            if (decoded != null) {
-                                if (decoded.byteCount < 4 * 1024 * 1024) {
-                                    thumbnailCache.put(cacheKey, decoded)
-                                }
-                                bitmap = decoded
-                            }
-                        }
-                    } catch (e: OutOfMemoryError) {
-                        thumbnailCache.evictAll()
-                        System.gc()
-                    } catch (e: Exception) {
-                        e.printStackTrace()
-                    } finally {
-                        thumbnailSemaphore.release()
-                    }
-                }
-            }
-        }
-
-        if (bitmap != null) {
-            Image(
-                bitmap = bitmap!!.asImageBitmap(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = if (isFullCard) {
-                    Modifier.fillMaxWidth().height(105.dp)
-                } else {
-                    Modifier.size(iconSize).clip(RoundedCornerShape(6.dp))
-                }
-            )
-        } else {
-            FileVectorIcon(fileName = item.name, modifier = Modifier.size(iconSize))
-        }
-    } else if (item.isDirectory) {
-        FolderVectorIcon(modifier = Modifier.size(iconSize))
-    } else {
-        FileVectorIcon(fileName = item.name, modifier = Modifier.size(iconSize))
-    }
-}
-
-@Composable
-fun ViewModeIcon(isGridView: Boolean, tint: Color) {
-    Canvas(modifier = Modifier.size(22.dp)) {
-        val w = size.width
-        val h = size.height
-        if (isGridView) {
-            val barH = h * 0.18f
-            drawRoundRect(tint, Offset(0f, h * 0.12f), Size(w, barH), CornerRadius(4f, 4f))
-            drawRoundRect(tint, Offset(0f, h * 0.41f), Size(w, barH), CornerRadius(4f, 4f))
-            drawRoundRect(tint, Offset(0f, h * 0.70f), Size(w, barH), CornerRadius(4f, 4f))
-        } else {
-            val boxSize = w * 0.42f
-            val gap = w * 0.16f
-            drawRoundRect(tint, Offset(0f, 0f), Size(boxSize, boxSize), CornerRadius(4f, 4f))
-            drawRoundRect(tint, Offset(boxSize + gap, 0f), Size(boxSize, boxSize), CornerRadius(4f, 4f))
-            drawRoundRect(tint, Offset(0f, boxSize + gap), Size(boxSize, boxSize), CornerRadius(4f, 4f))
-            drawRoundRect(tint, Offset(boxSize + gap, boxSize + gap), Size(boxSize, boxSize), CornerRadius(4f, 4f))
-        }
-    }
-}
-
-@Composable
-fun InvertSelectionIcon(tint: Color) {
-    Canvas(modifier = Modifier.size(22.dp)) {
-        val w = size.width
-        val h = size.height
-        drawRect(tint, Offset(w * 0.15f, h * 0.15f), Size(w * 0.70f, h * 0.70f), style = Stroke(width = 3.5f))
-        drawRect(tint, Offset(w * 0.32f, h * 0.32f), Size(w * 0.36f, h * 0.36f))
-    }
-}
-@Composable
-fun CopyVectorIcon(tint: Color) {
-    Canvas(modifier = Modifier.size(22.dp)) {
-        val w = size.width
-        val h = size.height
-        drawRect(tint, Offset(w * 0.15f, h * 0.12f), Size(w * 0.52f, h * 0.62f), style = Stroke(width = 3.5f))
-        drawRect(tint, Offset(w * 0.33f, h * 0.26f), Size(w * 0.52f, h * 0.62f), style = Stroke(width = 3.5f))
-    }
-}
-
-@Composable
-fun CutVectorIcon(tint: Color) {
-    Canvas(modifier = Modifier.size(22.dp)) {
-        val w = size.width
-        val h = size.height
-        drawLine(tint, Offset(w * 0.2f, h * 0.2f), Offset(w * 0.8f, h * 0.8f), strokeWidth = 4f)
-        drawLine(tint, Offset(w * 0.8f, h * 0.2f), Offset(w * 0.2f, h * 0.8f), strokeWidth = 4f)
-        drawCircle(tint, radius = w * 0.12f, center = Offset(w * 0.25f, h * 0.75f))
-        drawCircle(tint, radius = w * 0.12f, center = Offset(w * 0.75f, h * 0.75f))
-    }
-}
-
-@Composable
-fun ZipVectorIcon(tint: Color) {
-    Canvas(modifier = Modifier.size(22.dp)) {
-        val w = size.width
-        val h = size.height
-        drawRoundRect(tint, Offset(w * 0.18f, h * 0.12f), Size(w * 0.64f, h * 0.76f), CornerRadius(4f, 4f), style = Stroke(width = 3.5f))
-        drawLine(tint, Offset(w * 0.5f, h * 0.15f), Offset(w * 0.5f, h * 0.85f), strokeWidth = 4f)
-    }
-}
-
-@Composable
-fun MenuOptionItem(text: String, isDestructive: Boolean = false, onClick: () -> Unit) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodyLarge,
-        color = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 12.dp, horizontal = 4.dp)
-    )
-}
-
-fun formatFileSize(size: Long): String {
-    if (size <= 0) return "0 B"
-    val units = arrayOf("B", "KB", "MB", "GB", "TB")
-    val digitGroups = (Math.log10(size.toDouble()) / Math.log10(1024.0)).toInt()
-    return String.format("%.2f %s", size / Math.pow(1024.0, digitGroups.toDouble()), units[digitGroups])
-}
-
-@Composable
-fun VideoPlayerScreen(fileUri: Uri, onDismiss: () -> Unit) {
-    val context = LocalContext.current
-    val mediaItem = remember(fileUri) { MediaItem.fromUri(if (fileUri.scheme == "file") Uri.parse(fileUri.path) else fileUri) }
-    val exoPlayer = remember { ExoPlayer.Builder(context).build().apply { setMediaItem(mediaItem); prepare(); playWhenReady = true } }
-
-    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        AndroidView(factory = { ctx -> PlayerView(ctx).apply { player = exoPlayer; useController = true } }, modifier = Modifier.fillMaxSize())
-        IconButton(onClick = { onDismiss() }, modifier = Modifier.padding(16.dp).align(Alignment.TopStart).background(Color.Black.copy(alpha = 0.4f), shape = CircleShape)) {
-            Icon(imageVector = Icons.Default.ArrowBack, contentDescription = "Zamknij", tint = Color.White)
-        }
-    }
-    DisposableEffect(Unit) { onDispose { exoPlayer.release() } }
-}
-
-fun isImageFile(name: String): Boolean = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic").contains(name.substringAfterLast('.', "").lowercase())
-fun isVideoFile(name: String): Boolean = setOf("mp4", "mkv", "mov", "webm").contains(name.substringAfterLast('.', "").lowercase())
-fun isAudioFile(name: String): Boolean = setOf("mp3", "wav", "m4a", "aac", "ogg").contains(name.substringAfterLast('.', "").lowercase())
-fun isMediaFile(name: String): Boolean = isVideoFile(name) || isAudioFile(name)
-
-fun isTextFile(name: String): Boolean {
-    val ext = name.substringAfterLast('.', "").lowercase()
-    return ext in setOf("txt", "md", "json", "xml", "kt", "java", "py", "js", "html", "css", "csv", "log", "ini", "cfg")
-}
-
-fun searchRecursive(
-    rootDir: File,
-    query: String,
-    showHidden: Boolean,
-    coroutineContext: kotlin.coroutines.CoroutineContext
-): List<FileItem> {
-    val resultList = mutableListOf<FileItem>()
-    if (query.trim().isEmpty()) return resultList
-    val isActive = coroutineContext[kotlinx.coroutines.Job]?.isActive ?: true
-    if (!isActive) return resultList
-    val files = rootDir.listFiles() ?: return resultList
-    for (file in files) {
-        if (!showHidden && file.name.startsWith(".")) continue
-        if (file.name.contains(query, ignoreCase = true)) {
-            resultList.add(
-                FileItem(
-                    name = file.name,
-                    uri = Uri.fromFile(file),
-                    isDirectory = file.isDirectory,
-                    size = if (!file.isDirectory) file.length() else 0L,
-                    lastModified = file.lastModified()
-                )
-            )
-        }
-        if (file.isDirectory) {
-            resultList.addAll(searchRecursive(file, query, showHidden, coroutineContext))
-        }
-    }
-    return resultList
-}
-
 @Composable
 fun ImageViewerDialog(
     initialFile: File,
@@ -1554,80 +1275,4 @@ fun PdfViewerDialog(file: File, onDismiss: () -> Unit) {
             }
         }
     }
-}
-@Composable
-fun FullScreenToggleIcon(isFullScreen: Boolean, tint: Color) {
-    Canvas(modifier = Modifier.size(20.dp)) {
-        val w = size.width
-        val h = size.height
-        val len = w * 0.28f
-        val stroke = 3.5f
-        if (!isFullScreen) {
-            drawLine(tint, Offset(0f, 0f), Offset(len, 0f), stroke)
-            drawLine(tint, Offset(0f, 0f), Offset(0f, len), stroke)
-            drawLine(tint, Offset(w, 0f), Offset(w - len, 0f), stroke)
-            drawLine(tint, Offset(w, 0f), Offset(w, len), stroke)
-            drawLine(tint, Offset(0f, h), Offset(len, h), stroke)
-            drawLine(tint, Offset(0f, h), Offset(0f, h - len), stroke)
-            drawLine(tint, Offset(w, h), Offset(w - len, h), stroke)
-            drawLine(tint, Offset(w, h), Offset(w, h - len), stroke)
-        } else {
-            drawLine(tint, Offset(len, 0f), Offset(len, len), stroke)
-            drawLine(tint, Offset(0f, len), Offset(len, len), stroke)
-            drawLine(tint, Offset(w - len, 0f), Offset(w - len, len), stroke)
-            drawLine(tint, Offset(w, len), Offset(w - len, len), stroke)
-            drawLine(tint, Offset(len, h), Offset(len, h - len), stroke)
-            drawLine(tint, Offset(0f, h - len), Offset(len, h - len), stroke)
-            drawLine(tint, Offset(w - len, h), Offset(w - len, h - len), stroke)
-            drawLine(tint, Offset(w, h - len), Offset(w - len, h - len), stroke)
-        }
-    }
-}
-
-@Composable
-fun OpenNewWindowIcon(tint: Color) {
-    Canvas(modifier = Modifier.size(20.dp)) {
-        val w = size.width
-        val h = size.height
-        val stroke = 3.5f
-        drawRect(tint, Offset(w * 0.1f, h * 0.25f), Size(w * 0.65f, h * 0.65f), style = Stroke(width = stroke))
-        drawLine(tint, Offset(w * 0.45f, h * 0.55f), Offset(w * 0.9f, h * 0.1f), stroke)
-        drawLine(tint, Offset(w * 0.6f, h * 0.1f), Offset(w * 0.9f, h * 0.1f), stroke)
-        drawLine(tint, Offset(w * 0.9f, h * 0.1f), Offset(w * 0.9f, h * 0.4f), stroke)
-    }
-}
-
-@Composable
-fun FilePropertiesDialog(file: File, onDismiss: () -> Unit) {
-    val dateFormat = remember { SimpleDateFormat("dd.MM.yyyy HH:mm:ss", Locale.getDefault()) }
-    val modifiedDate = remember(file) { dateFormat.format(Date(file.lastModified())) }
-    val sizeText = remember(file) {
-        if (file.isDirectory) {
-            val count = file.listFiles()?.size ?: 0
-            "Folder ($count elementów)"
-        } else {
-            "${formatFileSize(file.length())} (${file.length()} B)"
-        }
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Właściwości") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text("Nazwa: ${file.name}", style = MaterialTheme.typography.bodyMedium)
-                Text("Ścieżka: ${file.absolutePath}", style = MaterialTheme.typography.bodySmall)
-                Text("Rozmiar: $sizeText", style = MaterialTheme.typography.bodyMedium)
-                Text("Zmodyfikowano: $modifiedDate", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    "Uprawnienia: ${if (file.canRead()) "Odczyt " else ""}${if (file.canWrite()) "Zapis" else ""}",
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } }
-    )
 }
