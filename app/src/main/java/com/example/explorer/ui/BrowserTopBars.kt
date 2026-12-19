@@ -12,21 +12,18 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.io.File
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StandardBrowserTopBar(
-    currentDirName: String,
-    canNavigateUp: Boolean,
+fun CompactFolderBar(
+    currentDir: File,
+    rootDir: File,
     isGridView: Boolean,
     showHidden: Boolean,
-    onNavigateUp: () -> Unit,
-    onToggleView: () -> Unit,
+    onNavigateTo: (File) -> Unit,
     onStartSearch: () -> Unit,
-    onOpenNetwork: () -> Unit,
+    onToggleView: () -> Unit,
     onToggleHidden: () -> Unit,
     onSortSelected: (String) -> Unit,
     onCreateFolder: () -> Unit,
@@ -35,161 +32,6 @@ fun StandardBrowserTopBar(
     var menuExpanded by remember { mutableStateOf(false) }
     var sortMenuExpanded by remember { mutableStateOf(false) }
 
-    TopAppBar(
-        title = {
-            Text(text = currentDirName, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        },
-        navigationIcon = {
-            if (canNavigateUp) {
-                IconButton(onClick = onNavigateUp) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Wstecz")
-                }
-            }
-        },
-        actions = {
-            IconButton(onClick = onStartSearch) {
-                Icon(Icons.Default.Search, contentDescription = "Szukaj")
-            }
-            IconButton(onClick = onToggleView) {
-                ViewModeIcon(isGridView = isGridView, tint = LocalContentColor.current)
-            }
-            IconButton(onClick = onOpenNetwork) {
-                Icon(Icons.Default.Share, contentDescription = "Sieć i FTP")
-            }
-
-            Box {
-                IconButton(onClick = { menuExpanded = true }) {
-                    Icon(Icons.Default.MoreVert, contentDescription = "Więcej opcji")
-                }
-
-                DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                    DropdownMenuItem(
-                        text = { Text("Nowy folder") },
-                        leadingIcon = { Icon(Icons.Default.Add, contentDescription = null) },
-                        onClick = { menuExpanded = false; onCreateFolder() }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Nowy plik") },
-                        leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                        onClick = { menuExpanded = false; onCreateFile() }
-                    )
-                    HorizontalDivider()
-                    DropdownMenuItem(
-                        text = { Text("Sortuj według...") },
-                        leadingIcon = { Icon(Icons.Default.Menu, contentDescription = null) },
-                        onClick = { menuExpanded = false; sortMenuExpanded = true }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(if (showHidden) "Ukryj pliki ukryte" else "Pokaż pliki ukryte") },
-                        leadingIcon = { Icon(Icons.Default.Info, contentDescription = null) },
-                        onClick = { menuExpanded = false; onToggleHidden() }
-                    )
-                }
-
-                DropdownMenu(expanded = sortMenuExpanded, onDismissRequest = { sortMenuExpanded = false }) {
-                    DropdownMenuItem(
-                        text = { Text("Nazwa (A-Z)") },
-                        onClick = { sortMenuExpanded = false; onSortSelected("NAME_ASC") }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Nazwa (Z-A)") },
-                        onClick = { sortMenuExpanded = false; onSortSelected("NAME_DESC") }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Rozmiar (największe)") },
-                        onClick = { sortMenuExpanded = false; onSortSelected("SIZE_DESC") }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Data (najnowsze)") },
-                        onClick = { sortMenuExpanded = false; onSortSelected("DATE_DESC") }
-                    )
-                }
-            }
-        }
-    )
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun SearchTopBar(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    onCloseSearch: () -> Unit
-) {
-    TopAppBar(
-        title = {
-            OutlinedTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                placeholder = { Text("Szukaj w bieżącym folderze...") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-        },
-        navigationIcon = {
-            IconButton(onClick = onCloseSearch) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Zamknij szukanie")
-            }
-        },
-        actions = {
-            if (query.isNotEmpty()) {
-                IconButton(onClick = { onQueryChange("") }) {
-                    Icon(Icons.Default.Clear, contentDescription = "Wyczyść")
-                }
-            }
-        }
-    )
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun SelectionTopBar(
-    selectedCount: Int,
-    onClearSelection: () -> Unit,
-    onSelectAll: () -> Unit,
-    onCopySelected: () -> Unit,
-    onCutSelected: () -> Unit,
-    onDeleteSelected: () -> Unit,
-    onCompressSelected: () -> Unit
-) {
-    TopAppBar(
-        colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer
-        ),
-        title = {
-            Text(text = "Zaznaczono: $selectedCount", fontWeight = FontWeight.Bold)
-        },
-        navigationIcon = {
-            IconButton(onClick = onClearSelection) {
-                Icon(Icons.Default.Close, contentDescription = "Anuluj zaznaczenie")
-            }
-        },
-        actions = {
-            IconButton(onClick = onSelectAll) {
-                Icon(Icons.Default.CheckCircle, contentDescription = "Zaznacz wszystko")
-            }
-            IconButton(onClick = onCopySelected) {
-                CopyVectorIcon(tint = LocalContentColor.current)
-            }
-            IconButton(onClick = onCutSelected) {
-                CutVectorIcon(tint = LocalContentColor.current)
-            }
-            IconButton(onClick = onCompressSelected) {
-                ZipVectorIcon(tint = LocalContentColor.current)
-            }
-            IconButton(onClick = onDeleteSelected) {
-                Icon(Icons.Default.Delete, contentDescription = "Usuń", tint = MaterialTheme.colorScheme.error)
-            }
-        }
-    )
-}
-
-@Composable
-fun BreadcrumbBar(
-    currentDir: File,
-    rootDir: File,
-    onNavigateTo: (File) -> Unit
-) {
     val scrollState = rememberScrollState()
     val pathSegments = remember(currentDir, rootDir) {
         val list = mutableListOf<File>()
@@ -210,30 +52,190 @@ fun BreadcrumbBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .horizontalScroll(scrollState)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        pathSegments.forEachIndexed { index, dir ->
-            val label = if (dir.absolutePath == rootDir.absolutePath) "Pamięć wewnętrzna" else dir.name
-            val isLast = index == pathSegments.lastIndex
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .horizontalScroll(scrollState),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            pathSegments.forEachIndexed { index, dir ->
+                val label = if (dir.absolutePath == rootDir.absolutePath) "Pamięć wewnętrzna" else dir.name
+                val isLast = index == pathSegments.lastIndex
 
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = if (isLast) FontWeight.Bold else FontWeight.Normal,
-                color = if (isLast) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .clickable { if (!isLast) onNavigateTo(dir) }
-                    .padding(horizontal = 4.dp, vertical = 2.dp)
-            )
-
-            if (!isLast) {
                 Text(
-                    text = " › ",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = label,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = if (isLast) FontWeight.Medium else FontWeight.Normal,
+                    color = if (isLast) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .clickable { if (!isLast) onNavigateTo(dir) }
+                        .padding(vertical = 4.dp)
                 )
+
+                if (!isLast) {
+                    Text(
+                        text = " › ",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        IconButton(onClick = onStartSearch) {
+            Icon(Icons.Default.Search, contentDescription = "Szukaj")
+        }
+        IconButton(onClick = onToggleView) {
+            ViewModeIcon(isGridView = isGridView, tint = LocalContentColor.current)
+        }
+
+        Box {
+            IconButton(onClick = { menuExpanded = true }) {
+                Icon(Icons.Default.MoreVert, contentDescription = "Więcej")
+            }
+
+            DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                DropdownMenuItem(
+                    text = { Text("Nowy folder") },
+                    leadingIcon = { Icon(Icons.Default.Add, contentDescription = null) },
+                    onClick = { menuExpanded = false; onCreateFolder() }
+                )
+                DropdownMenuItem(
+                    text = { Text("Nowy plik") },
+                    leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                    onClick = { menuExpanded = false; onCreateFile() }
+                )
+                HorizontalDivider()
+                DropdownMenuItem(
+                    text = { Text("Sortuj według...") },
+                    leadingIcon = { Icon(Icons.Default.Menu, contentDescription = null) },
+                    onClick = { menuExpanded = false; sortMenuExpanded = true }
+                )
+                DropdownMenuItem(
+                    text = { Text(if (showHidden) "Ukryj pliki ukryte" else "Pokaż pliki ukryte") },
+                    leadingIcon = { Icon(Icons.Default.Info, contentDescription = null) },
+                    onClick = { menuExpanded = false; onToggleHidden() }
+                )
+            }
+
+            DropdownMenu(expanded = sortMenuExpanded, onDismissRequest = { sortMenuExpanded = false }) {
+                DropdownMenuItem(
+                    text = { Text("Nazwa (A-Z)") },
+                    onClick = { sortMenuExpanded = false; onSortSelected("NAME_ASC") }
+                )
+                DropdownMenuItem(
+                    text = { Text("Nazwa (Z-A)") },
+                    onClick = { sortMenuExpanded = false; onSortSelected("NAME_DESC") }
+                )
+                DropdownMenuItem(
+                    text = { Text("Rozmiar (największe)") },
+                    onClick = { sortMenuExpanded = false; onSortSelected("SIZE_DESC") }
+                )
+                DropdownMenuItem(
+                    text = { Text("Data (najnowsze)") },
+                    onClick = { sortMenuExpanded = false; onSortSelected("DATE_DESC") }
+                )
+            }
+        }
+    }
+}
+@Composable
+fun SearchCompactBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onCloseSearch: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = onCloseSearch) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Zamknij szukanie")
+        }
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            placeholder = { Text("Szukaj...") },
+            singleLine = true,
+            modifier = Modifier.weight(1f)
+        )
+        if (query.isNotEmpty()) {
+            IconButton(onClick = { onQueryChange("") }) {
+                Icon(Icons.Default.Clear, contentDescription = "Wyczyść")
+            }
+        }
+    }
+}
+
+@Composable
+fun SelectionActionBar(
+    selectedCount: Int,
+    onClearSelection: () -> Unit,
+    onSelectAll: () -> Unit,
+    onCopySelected: () -> Unit,
+    onCutSelected: () -> Unit,
+    onDeleteSelected: () -> Unit,
+    onCompressSelected: () -> Unit,
+    onRenameSingle: () -> Unit,
+    onPropertiesSingle: () -> Unit
+) {
+    var moreMenu by remember { mutableStateOf(false) }
+
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onClearSelection) {
+                Icon(Icons.Default.Close, contentDescription = "Anuluj")
+            }
+            Text(
+                text = "$selectedCount",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(onClick = onSelectAll) {
+                Icon(Icons.Default.CheckCircle, contentDescription = "Zaznacz wszystko")
+            }
+            IconButton(onClick = onCopySelected) {
+                CopyVectorIcon(tint = LocalContentColor.current)
+            }
+            IconButton(onClick = onCutSelected) {
+                CutVectorIcon(tint = LocalContentColor.current)
+            }
+            IconButton(onClick = onCompressSelected) {
+                ZipVectorIcon(tint = LocalContentColor.current)
+            }
+            IconButton(onClick = onDeleteSelected) {
+                Icon(Icons.Default.Delete, contentDescription = "Usuń", tint = MaterialTheme.colorScheme.error)
+            }
+            if (selectedCount == 1) {
+                Box {
+                    IconButton(onClick = { moreMenu = true }) {
+                        Icon(Icons.Default.MoreVert, contentDescription = "Więcej")
+                    }
+                    DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Zmień nazwę") },
+                            onClick = { moreMenu = false; onRenameSingle() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Właściwości") },
+                            onClick = { moreMenu = false; onPropertiesSingle() }
+                        )
+                    }
+                }
             }
         }
     }

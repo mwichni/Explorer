@@ -1,9 +1,9 @@
 package com.example.explorer.ui
 
 import android.net.Uri
-import android.os.Environment
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -12,13 +12,15 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -28,18 +30,26 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MainBrowserScreen(
-    onOpenNetwork: (File) -> Unit,
+    rootPath: String,
+    currentPath: String,
+    canGoBack: Boolean,
+    onNavigateTo: (String) -> Unit,
+    onGoBack: () -> Unit,
     onOpenFile: (File) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val rootDir = remember { Environment.getExternalStorageDirectory() }
+    val rootDir = remember(rootPath) { File(rootPath) }
+    val currentDir = remember(currentPath) { File(currentPath) }
+    val dateFormat = remember { SimpleDateFormat("d MMM yyyy", Locale("pl", "PL")) }
 
-    var currentDir by remember { mutableStateOf(rootDir) }
     var fileList by remember { mutableStateOf<List<FileItem>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
 
@@ -60,7 +70,7 @@ fun MainBrowserScreen(
     var showCompressDialog by remember { mutableStateOf(false) }
     var refreshTrigger by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(currentDir, showHidden, sortBy, searchQuery, refreshTrigger) {
+    LaunchedEffect(currentPath, showHidden, sortBy, searchQuery, refreshTrigger) {
         isLoading = true
         val loaded = withContext(Dispatchers.IO) {
             val rawFiles = currentDir.listFiles() ?: emptyArray()
@@ -70,12 +80,16 @@ fun MainBrowserScreen(
                         (searchQuery.isBlank() || file.name.contains(searchQuery, ignoreCase = true))
                 }
                 .map { file ->
+                    val count = if (file.isDirectory) {
+                        file.listFiles()?.count { showHidden || !it.name.startsWith(".") } ?: 0
+                    } else 0
                     FileItem(
                         name = file.name,
                         uri = Uri.fromFile(file),
                         isDirectory = file.isDirectory,
                         size = if (file.isDirectory) 0L else file.length(),
-                        lastModified = file.lastModified()
+                        lastModified = file.lastModified(),
+                        childCount = count
                     )
                 }
                 .sortedWith(
@@ -93,7 +107,7 @@ fun MainBrowserScreen(
         isLoading = false
     }
 
-    BackHandler(enabled = isSearching || selectedPaths.isNotEmpty() || currentDir.absolutePath != rootDir.absolutePath) {
+    BackHandler(enabled = isSearching || selectedPaths.isNotEmpty() || canGoBack) {
         when {
             isSearching -> {
                 isSearching = false
@@ -102,71 +116,71 @@ fun MainBrowserScreen(
             selectedPaths.isNotEmpty() -> {
                 selectedPaths = emptySet()
             }
-            currentDir.parentFile != null && currentDir.absolutePath != rootDir.absolutePath -> {
-                currentDir = currentDir.parentFile!!
+            canGoBack -> {
+                onGoBack()
             }
         }
     }
     Scaffold(
         topBar = {
-            Column {
-                when {
-                    selectedPaths.isNotEmpty() -> {
-                        SelectionTopBar(
-                            selectedCount = selectedPaths.size,
-                            onClearSelection = { selectedPaths = emptySet() },
-                            onSelectAll = { selectedPaths = fileList.mapNotNull { it.uri.path }.toSet() },
-                            onCopySelected = {
-                                clipboardFiles = selectedPaths.map { File(it) }
-                                isCutOperation = false
-                                selectedPaths = emptySet()
-                                Toast.makeText(context, "Skopiowano do schowka (${clipboardFiles.size})", Toast.LENGTH_SHORT).show()
-                            },
-                            onCutSelected = {
-                                clipboardFiles = selectedPaths.map { File(it) }
-                                isCutOperation = true
-                                selectedPaths = emptySet()
-                                Toast.makeText(context, "Wycięto do schowka (${clipboardFiles.size})", Toast.LENGTH_SHORT).show()
-                            },
-                            onDeleteSelected = { showDeleteConfirm = true },
-                            onCompressSelected = { showCompressDialog = true }
-                        )
-                    }
-                    isSearching -> {
-                        SearchTopBar(
-                            query = searchQuery,
-                            onQueryChange = { searchQuery = it },
-                            onCloseSearch = {
-                                isSearching = false
-                                searchQuery = ""
-                            }
-                        )
-                    }
-                    else -> {
-                        StandardBrowserTopBar(
-                            currentDirName = if (currentDir == rootDir) "Pamięć wewnętrzna" else currentDir.name,
-                            canNavigateUp = currentDir.absolutePath != rootDir.absolutePath,
-                            isGridView = isGridView,
-                            showHidden = showHidden,
-                            onNavigateUp = { currentDir.parentFile?.let { currentDir = it } },
-                            onToggleView = { isGridView = !isGridView },
-                            onStartSearch = { isSearching = true },
-                            onOpenNetwork = { onOpenNetwork(currentDir) },
-                            onToggleHidden = { showHidden = !showHidden },
-                            onSortSelected = { sortBy = it },
-                            onCreateFolder = { showCreateDialog = true },
-                            onCreateFile = { showCreateDialog = false }
-                        )
-                    }
+            when {
+                selectedPaths.isNotEmpty() -> {
+                    SelectionActionBar(
+                        selectedCount = selectedPaths.size,
+                        onClearSelection = { selectedPaths = emptySet() },
+                        onSelectAll = { selectedPaths = fileList.mapNotNull { it.uri.path }.toSet() },
+                        onCopySelected = {
+                            clipboardFiles = selectedPaths.map { File(it) }
+                            isCutOperation = false
+                            selectedPaths = emptySet()
+                            Toast.makeText(context, "Skopiowano (${clipboardFiles.size})", Toast.LENGTH_SHORT).show()
+                        },
+                        onCutSelected = {
+                            clipboardFiles = selectedPaths.map { File(it) }
+                            isCutOperation = true
+                            selectedPaths = emptySet()
+                            Toast.makeText(context, "Wycięto (${clipboardFiles.size})", Toast.LENGTH_SHORT).show()
+                        },
+                        onDeleteSelected = { showDeleteConfirm = true },
+                        onCompressSelected = { showCompressDialog = true },
+                        onRenameSingle = {
+                            selectedPaths.firstOrNull()?.let { renameTarget = File(it) }
+                            selectedPaths = emptySet()
+                        },
+                        onPropertiesSingle = {
+                            selectedPaths.firstOrNull()?.let { propertiesTarget = File(it) }
+                            selectedPaths = emptySet()
+                        }
+                    )
                 }
-                BreadcrumbBar(
-                    currentDir = currentDir,
-                    rootDir = rootDir,
-                    onNavigateTo = {
-                        selectedPaths = emptySet()
-                        currentDir = it
-                    }
-                )
+                isSearching -> {
+                    SearchCompactBar(
+                        query = searchQuery,
+                        onQueryChange = { searchQuery = it },
+                        onCloseSearch = {
+                            isSearching = false
+                            searchQuery = ""
+                        }
+                    )
+                }
+                else -> {
+                    CompactFolderBar(
+                        currentDir = currentDir,
+                        rootDir = rootDir,
+                        isGridView = isGridView,
+                        showHidden = showHidden,
+                        onNavigateTo = { dir ->
+                            selectedPaths = emptySet()
+                            onNavigateTo(dir.absolutePath)
+                        },
+                        onStartSearch = { isSearching = true },
+                        onToggleView = { isGridView = !isGridView },
+                        onToggleHidden = { showHidden = !showHidden },
+                        onSortSelected = { sortBy = it },
+                        onCreateFolder = { showCreateDialog = true },
+                        onCreateFile = { showCreateDialog = false }
+                    )
+                }
             }
         },
         bottomBar = {
@@ -206,8 +220,7 @@ fun MainBrowserScreen(
                                     withContext(Dispatchers.Main) {
                                         clipboardFiles = emptyList()
                                         refreshTrigger++
-                                        val msg = if (errors == 0) "Gotowe" else "Zakończono z błędami ($errors)"
-                                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, if (errors == 0) "Gotowe" else "Błędy: $errors", Toast.LENGTH_SHORT).show()
                                     }
                                 }
                             }) {
@@ -251,7 +264,7 @@ fun MainBrowserScreen(
                                         if (selectedPaths.isNotEmpty()) {
                                             selectedPaths = if (isSelected) selectedPaths - itemPath else selectedPaths + itemPath
                                         } else if (item.isDirectory) {
-                                            currentDir = File(itemPath)
+                                            onNavigateTo(itemPath)
                                         } else {
                                             onOpenFile(File(itemPath))
                                         }
@@ -268,10 +281,11 @@ fun MainBrowserScreen(
                                 modifier = Modifier.padding(12.dp).fillMaxWidth(),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Text(
-                                    text = if (isSelected) "✅" else if (item.isDirectory) "📁" else "📄",
-                                    style = MaterialTheme.typography.headlineMedium
-                                )
+                                if (item.isDirectory) {
+                                    YellowFolderIcon(modifier = Modifier.size(40.dp))
+                                } else {
+                                    GenericFileIcon(modifier = Modifier.size(40.dp))
+                                }
                                 Spacer(Modifier.height(6.dp))
                                 Text(
                                     text = item.name,
@@ -288,83 +302,73 @@ fun MainBrowserScreen(
                     items(fileList, key = { it.uri.toString() }) { item ->
                         val itemPath = item.uri.path ?: ""
                         val isSelected = itemPath in selectedPaths
-                        var itemMenu by remember { mutableStateOf(false) }
+                        val dateText = remember(item.lastModified) { dateFormat.format(Date(item.lastModified)) }
 
-                        ListItem(
-                            headlineContent = {
-                                Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            },
-                            supportingContent = {
-                                if (!item.isDirectory) {
-                                    Text(formatFileSize(item.size))
-                                }
-                            },
-                            leadingContent = {
-                                if (isSelected) {
-                                    Icon(
-                                        imageVector = Icons.Default.CheckCircle,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                } else {
-                                    Text(
-                                        text = if (item.isDirectory) "📁" else "📄",
-                                        style = MaterialTheme.typography.titleLarge
-                                    )
-                                }
-                            },
-                            trailingContent = {
-                                Box {
-                                    IconButton(onClick = { itemMenu = true }) {
-                                        Icon(Icons.Default.MoreVert, contentDescription = "Opcje")
-                                    }
-                                    DropdownMenu(expanded = itemMenu, onDismissRequest = { itemMenu = false }) {
-                                        DropdownMenuItem(
-                                            text = { Text("Zmień nazwę") },
-                                            onClick = {
-                                                itemMenu = false
-                                                renameTarget = File(itemPath)
-                                            }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("Właściwości") },
-                                            onClick = {
-                                                itemMenu = false
-                                                propertiesTarget = File(itemPath)
-                                            }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("Usuń", color = MaterialTheme.colorScheme.error) },
-                                            onClick = {
-                                                itemMenu = false
-                                                selectedPaths = setOf(itemPath)
-                                                showDeleteConfirm = true
-                                            }
-                                        )
-                                    }
-                                }
-                            },
-                            modifier = Modifier.combinedClickable(
-                                onClick = {
-                                    if (selectedPaths.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .combinedClickable(
+                                    onClick = {
+                                        if (selectedPaths.isNotEmpty()) {
+                                            selectedPaths = if (isSelected) selectedPaths - itemPath else selectedPaths + itemPath
+                                        } else if (item.isDirectory) {
+                                            onNavigateTo(itemPath)
+                                        } else {
+                                            onOpenFile(File(itemPath))
+                                        }
+                                    },
+                                    onLongClick = {
                                         selectedPaths = if (isSelected) selectedPaths - itemPath else selectedPaths + itemPath
-                                    } else if (item.isDirectory) {
-                                        currentDir = File(itemPath)
-                                    } else {
-                                        onOpenFile(File(itemPath))
                                     }
-                                },
-                                onLongClick = {
-                                    selectedPaths = if (isSelected) selectedPaths - itemPath else selectedPaths + itemPath
+                                )
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (item.isDirectory) {
+                                YellowFolderIcon(modifier = Modifier.size(38.dp))
+                            } else {
+                                GenericFileIcon(modifier = Modifier.size(38.dp))
+                            }
+
+                            Spacer(Modifier.width(14.dp))
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.name,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = if (item.isDirectory) "${item.childCount} elem." else formatFileSize(item.size),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            Spacer(Modifier.width(8.dp))
+
+                            Text(
+                                text = dateText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+
+                            Spacer(Modifier.width(8.dp))
+
+                            Checkbox(
+                                checked = isSelected,
+                                onCheckedChange = { checked ->
+                                    selectedPaths = if (checked) selectedPaths + itemPath else selectedPaths - itemPath
                                 }
                             )
-                        )
+                        }
                     }
                 }
             }
         }
     }
-
     showCreateDialog?.let { isDir ->
         CreateNewDialog(
             isDirectory = isDir,
@@ -373,11 +377,8 @@ fun MainBrowserScreen(
                 val target = File(currentDir, name)
                 val created = if (isDir) target.mkdirs() else target.createNewFile()
                 showCreateDialog = null
-                if (created) {
-                    refreshTrigger++
-                } else {
-                    Toast.makeText(context, "Nie udało się utworzyć", Toast.LENGTH_SHORT).show()
-                }
+                if (created) refreshTrigger++
+                else Toast.makeText(context, "Nie udało się utworzyć", Toast.LENGTH_SHORT).show()
             }
         )
     }
@@ -390,11 +391,8 @@ fun MainBrowserScreen(
                 val dest = File(file.parentFile, newName)
                 val ok = file.renameTo(dest)
                 renameTarget = null
-                if (ok) {
-                    refreshTrigger++
-                } else {
-                    Toast.makeText(context, "Błąd zmiany nazwy", Toast.LENGTH_SHORT).show()
-                }
+                if (ok) refreshTrigger++
+                else Toast.makeText(context, "Błąd zmiany nazwy", Toast.LENGTH_SHORT).show()
             }
         )
     }
@@ -426,11 +424,7 @@ fun MainBrowserScreen(
     }
 
     if (showCompressDialog) {
-        val defaultName = if (selectedPaths.size == 1) {
-            File(selectedPaths.first()).nameWithoutExtension
-        } else {
-            "Archiwum"
-        }
+        val defaultName = if (selectedPaths.size == 1) File(selectedPaths.first()).nameWithoutExtension else "Archiwum"
         CompressZipDialog(
             defaultArchiveName = defaultName,
             onDismiss = { showCompressDialog = false },
@@ -448,5 +442,44 @@ fun MainBrowserScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun YellowFolderIcon(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val tabPath = Path().apply {
+            moveTo(w * 0.08f, h * 0.24f)
+            lineTo(w * 0.08f, h * 0.16f)
+            lineTo(w * 0.42f, h * 0.16f)
+            lineTo(w * 0.50f, h * 0.24f)
+            close()
+        }
+        drawPath(tabPath, Color(0xFFFFB300))
+        drawRoundRect(
+            color = Color(0xFFFFCA28),
+            topLeft = Offset(w * 0.08f, h * 0.24f),
+            size = Size(w * 0.84f, h * 0.62f),
+            cornerRadius = CornerRadius(w * 0.08f, w * 0.08f)
+        )
+    }
+}
+
+@Composable
+private fun GenericFileIcon(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        drawRoundRect(
+            color = Color(0xFF90CAF9),
+            topLeft = Offset(w * 0.18f, h * 0.10f),
+            size = Size(w * 0.64f, h * 0.80f),
+            cornerRadius = CornerRadius(w * 0.08f, w * 0.08f)
+        )
+        drawLine(Color(0xFF1565C0), Offset(w * 0.30f, h * 0.36f), Offset(w * 0.70f, h * 0.36f), strokeWidth = 3f)
+        drawLine(Color(0xFF1565C0), Offset(w * 0.30f, h * 0.52f), Offset(w * 0.70f, h * 0.52f), strokeWidth = 3f)
+        drawLine(Color(0xFF1565C0), Offset(w * 0.30f, h * 0.68f), Offset(w * 0.55f, h * 0.68f), strokeWidth = 3f)
     }
 }
