@@ -47,7 +47,8 @@ class ViewerActivity : ComponentActivity() {
                 ) {
                     when {
                         ext == "pdf" -> PdfViewerDialog(file = file, onDismiss = { finish() })
-                        ext == "zip" -> ZipViewerDialog(file = file, onDismiss = { finish() }, onExtracted = {})
+                        com.example.explorer.utils.CompressionUtils.isArchiveFile(file.name) -> ZipViewerDialog(file = file, onDismiss = { finish() }, onExtracted = {})
+
                         isImageFile(file.name) -> ImageViewerDialog(
                             initialFile = file,
                             imageFiles = listOf(file),

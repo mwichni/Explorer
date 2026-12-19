@@ -53,8 +53,8 @@ fun SelectionBottomBar(
     val singleFile = remember(selectedPaths) {
         if (selectedPaths.size == 1) File(selectedPaths.first()) else null
     }
-    val isSingleZip = singleFile != null && !singleFile.isDirectory &&
-        singleFile.extension.equals("zip", ignoreCase = true)
+        val isSingleZip = singleFile != null && !singleFile.isDirectory &&
+        CompressionUtils.isArchiveFile(singleFile.name)
 
     NavigationBar(
         containerColor = MaterialTheme.colorScheme.surfaceVariant,

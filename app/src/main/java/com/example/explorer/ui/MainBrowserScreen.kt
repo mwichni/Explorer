@@ -470,7 +470,8 @@ fun MainBrowserScreen(
                                     selectedPaths.clear()
                                     pathStack.add(fullPath)
                                 }
-                                ext == "zip" -> zipFileNameToUnzip = item.name
+                                com.example.explorer.utils.CompressionUtils.isArchiveFile(item.name) -> zipFileNameToUnzip = item.name
+
                                 ext == "pdf" -> pdfFilePathToView = fullPath
                                 isImageFile(item.name) -> imageFilePathToView = fullPath
                                 isTextFile(item.name) -> textFilePathToEdit = fullPath
@@ -785,7 +786,7 @@ fun FileListView(
         selectedItemNameForMenu?.let { itemName ->
             val fullPath = "$currentPath/$itemName"
             val fileObj = File(fullPath)
-            val isZip = itemName.substringAfterLast('.', "").lowercase() == "zip"
+            val isZip = com.example.explorer.utils.CompressionUtils.isArchiveFile(itemName)
 
             AlertDialog(
                 onDismissRequest = { selectedItemNameForMenu = null },
