@@ -566,6 +566,13 @@ fun MainBrowserScreen(
                         text = { Text("Czy chcesz rozpakować plik '$zipName' w tym folderze?") },
                         confirmButton = {
                             Button(onClick = {
+                                                zipFileNameToUnzip?.let { zipName ->
+                    AlertDialog(
+                        onDismissRequest = { zipFileNameToUnzip = null },
+                        title = { Text("Rozpakuj archiwum") },
+                        text = { Text("Czy chcesz rozpakować plik '$zipName' w tym folderze?") },
+                        confirmButton = {
+                            Button(onClick = {
                                 zipFileNameToUnzip = null
                                 scope.launch {
                                     isLoading = true
@@ -576,8 +583,13 @@ fun MainBrowserScreen(
                                             if (!targetDir.exists()) targetDir.mkdirs()
                                             com.example.explorer.utils.CompressionUtils.unzipFile(zipFile, targetDir)
                                         } catch (e: Exception) {
-                        withContext(Dispatchers.Main) {
-                        Toast.makeText(context, "Błąd rozpakowywania: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+                                            withContext(Dispatchers.Main) {
+                                                Toast.makeText(
+                                                    context,
+                                                    "Błąd rozpakowywania: ${e.localizedMessage}",
+                                                    Toast.LENGTH_LONG
+                                                ).show()
+                                            }
                                         }
                                     }
                                     refreshTrigger++
@@ -585,9 +597,12 @@ fun MainBrowserScreen(
                                 }
                             }) { Text("Rozpakuj") }
                         },
-                        dismissButton = { TextButton(onClick = { zipFileNameToUnzip = null }) { Text("Anuluj") } }
+                        dismissButton = {
+                            TextButton(onClick = { zipFileNameToUnzip = null }) { Text("Anuluj") }
+                        }
                     )
-                }}
+                }
+
 
                 imageFilePathToView?.let { path ->
                     ImageViewerDialog(
