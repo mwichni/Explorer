@@ -39,7 +39,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
-androidx.compose.ui.draw.clipToBounds
+import.androidx.compose.ui.draw.clipToBounds
 
 @Composable
 fun CreateNewDialog(
@@ -499,7 +499,7 @@ fun ImageViewerDialog(
                     .weight(1f)
                     .fillMaxWidth()
                     .background(Color.Black)
-                    .androidx.compose.ui.draw.clipToBounds()
+                    .clipToBounds()
                     .pointerInput(currentIndex, allImages.size) {
                         detectTransformGestures { _, pan, zoom, _ ->
                             val newScale = (scale * zoom).coerceIn(1f, 5f)
