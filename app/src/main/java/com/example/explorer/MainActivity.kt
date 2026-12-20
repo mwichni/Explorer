@@ -47,6 +47,14 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val repository = FileRepository()
         val rootPath = Environment.getExternalStorageDirectory().absolutePath
+                //CRASH LOG
+                Thread.setDefaultUncaughtExceptionHandler { _, throwable ->
+            try {
+                val logFile = File(Environment.getExternalStorageDirectory(), "explorer_crash.txt")
+                logFile.writeText(throwable.stackTraceToString())
+            } catch (_: Exception) {}
+            android.os.Process.killProcess(android.os.Process.myPid())
+        }
 
         setContent {
             ExplorerTheme {

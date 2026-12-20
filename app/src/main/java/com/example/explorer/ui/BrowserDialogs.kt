@@ -353,70 +353,44 @@ fun ImageViewerDialog(
 ) {
     val context = LocalContext.current
     val targetFile = initialFile ?: file ?: return
-    val allImages = remember(targetFile, imageFiles) {
-        if (imageFiles.isNotEmpty() && imageFiles.any { it.absolutePath == targetFile.absolutePath }) {
-            imageFiles
-        } else {
-            listOf(targetFile)
-        }
+    val allImages = remember(targetFile.absolutePath) {
+        val valid = imageFiles.filter { it.exists() && it.isFile }
+        if (valid.any { it.absolutePath == targetFile.absolutePath }) valid else listOf(targetFile)
     }
-    var currentIndex by remember(allImages, targetFile) {
+    var currentIndex by remember {
         mutableIntStateOf(allImages.indexOfFirst { it.absolutePath == targetFile.absolutePath }.coerceAtLeast(0))
     }
     var isFullScreen by remember { mutableStateOf(false) }
     val currentFile = allImages.getOrElse(currentIndex) { targetFile }
 
-    var pageBitmap by remember(currentFile.absolutePath) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    // Trzymamy bitmapę razem z jej ścieżką w jednym stanie, bez resetowania klucza remember
+    var loadedPair by remember { mutableStateOf<Pair<String, android.graphics.Bitmap?>?>(null) }
 
-        LaunchedEffect(currentFile.absolutePath) {
-        pageBitmap = null
-        withContext(Dispatchers.IO) {
+    LaunchedEffect(currentFile.absolutePath) {
+        val path = currentFile.absolutePath
+        val bmp = withContext(Dispatchers.IO) {
             try {
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFile(currentFile.absolutePath, bounds)
-
+                BitmapFactory.decodeFile(path, bounds)
                 var sample = 1
-                val maxDim = 1280
-                while ((bounds.outWidth / sample) > maxDim || (bounds.outHeight / sample) > maxDim) {
+                while ((bounds.outWidth / sample) > 1080 || (bounds.outHeight / sample) > 1080) {
                     sample *= 2
                 }
-
                 val opts = BitmapFactory.Options().apply {
                     inSampleSize = sample
                     inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
                 }
-                val rawBmp = BitmapFactory.decodeFile(currentFile.absolutePath, opts)
-                if (rawBmp != null) {
-                    val exif = android.media.ExifInterface(currentFile.absolutePath)
-                    val orientation = exif.getAttributeInt(
-                        android.media.ExifInterface.TAG_ORIENTATION,
-                        android.media.ExifInterface.ORIENTATION_NORMAL
-                    )
-                    val degrees = when (orientation) {
-                        android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-                        android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-                        android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-                        else -> 0f
-                    }
-                    pageBitmap = if (degrees != 0f) {
-                        val matrix = android.graphics.Matrix().apply { postRotate(degrees) }
-                        val rotated = android.graphics.Bitmap.createBitmap(rawBmp, 0, 0, rawBmp.width, rawBmp.height, matrix, true)
-                        if (rotated != rawBmp) rawBmp.recycle()
-                        rotated
-                    } else {
-                        rawBmp
-                    }
-                }
-            } catch (_: Exception) {
-                pageBitmap = null
+                BitmapFactory.decodeFile(path, opts)
+            } catch (_: Throwable) {
+                null
             }
         }
+        loadedPair = path to bmp
     }
 
+    val currentBitmap = if (loadedPair?.first == currentFile.absolutePath) loadedPair?.second else null
 
-    BackHandler(enabled = true) {
-        onDismiss()
-    }
+    BackHandler(enabled = true) { onDismiss() }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -425,9 +399,9 @@ fun ImageViewerDialog(
         Surface(
             shape = if (isFullScreen) MaterialTheme.shapes.extraSmall else MaterialTheme.shapes.extraLarge,
             tonalElevation = 6.dp,
-            modifier = if (isFullScreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth().heightIn(min = 340.dp, max = 580.dp)
+            modifier = if (isFullScreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth()
         ) {
-            Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+            Column(modifier = Modifier.padding(16.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -459,18 +433,21 @@ fun ImageViewerDialog(
                 Spacer(Modifier.height(8.dp))
 
                 var dragOffset by remember { mutableFloatStateOf(0f) }
+                val boxModifier = if (isFullScreen) {
+                    Modifier.weight(1f).fillMaxWidth()
+                } else {
+                    Modifier.fillMaxWidth().height(340.dp)
+                }
 
                 Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
+                    modifier = boxModifier
                         .background(Color.Black, RoundedCornerShape(8.dp))
-                        .pointerInput(currentIndex, allImages.size) {
+                        .pointerInput(allImages.size) {
                             detectHorizontalDragGestures(
                                 onDragEnd = {
-                                    if (dragOffset < -60f && currentIndex < allImages.lastIndex) {
+                                    if (dragOffset < -50f && currentIndex < allImages.lastIndex) {
                                         currentIndex++
-                                    } else if (dragOffset > 60f && currentIndex > 0) {
+                                    } else if (dragOffset > 50f && currentIndex > 0) {
                                         currentIndex--
                                     }
                                     dragOffset = 0f
@@ -484,9 +461,9 @@ fun ImageViewerDialog(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    if (pageBitmap != null) {
+                    if (currentBitmap != null) {
                         Image(
-                            bitmap = pageBitmap!!.asImageBitmap(),
+                            bitmap = currentBitmap.asImageBitmap(),
                             contentDescription = currentFile.name,
                             contentScale = ContentScale.Fit,
                             modifier = Modifier.fillMaxSize()
@@ -521,8 +498,6 @@ fun ImageViewerDialog(
         }
     }
 }
-
-
 
 @Composable
 fun TextEditorDialog(
