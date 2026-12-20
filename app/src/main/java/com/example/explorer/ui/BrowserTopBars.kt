@@ -21,6 +21,7 @@ fun CompactFolderBar(
     rootDir: File,
     isGridView: Boolean,
     showHidden: Boolean,
+    currentSortBy: String,
     onNavigateTo: (File) -> Unit,
     onStartSearch: () -> Unit,
     onToggleView: () -> Unit,
@@ -122,26 +123,37 @@ fun CompactFolderBar(
             }
 
             DropdownMenu(expanded = sortMenuExpanded, onDismissRequest = { sortMenuExpanded = false }) {
-                DropdownMenuItem(
-                    text = { Text("Nazwa (A-Z)") },
-                    onClick = { sortMenuExpanded = false; onSortSelected("NAME_ASC") }
+                val sortOptions = listOf(
+                    "NAME_ASC" to "Nazwa (A → Z)",
+                    "NAME_DESC" to "Nazwa (Z → A)",
+                    "DATE_DESC" to "Data (od najnowszych)",
+                    "DATE_ASC" to "Data (od najstarszych)",
+                    "SIZE_DESC" to "Rozmiar (od największych)",
+                    "SIZE_ASC" to "Rozmiar (od najmniejszych)",
+                    "TYPE_ASC" to "Typ / Rozszerzenie (A → Z)",
+                    "TYPE_DESC" to "Typ / Rozszerzenie (Z → A)"
                 )
-                DropdownMenuItem(
-                    text = { Text("Nazwa (Z-A)") },
-                    onClick = { sortMenuExpanded = false; onSortSelected("NAME_DESC") }
-                )
-                DropdownMenuItem(
-                    text = { Text("Rozmiar (największe)") },
-                    onClick = { sortMenuExpanded = false; onSortSelected("SIZE_DESC") }
-                )
-                DropdownMenuItem(
-                    text = { Text("Data (najnowsze)") },
-                    onClick = { sortMenuExpanded = false; onSortSelected("DATE_DESC") }
-                )
+                sortOptions.forEach { (key, label) ->
+                    val isActive = currentSortBy == key
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = if (isActive) "• $label" else label,
+                                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
+                                color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                            )
+                        },
+                        onClick = {
+                            sortMenuExpanded = false
+                            onSortSelected(key)
+                        }
+                    )
+                }
             }
         }
     }
 }
+
 @Composable
 fun SearchCompactBar(
     query: String,

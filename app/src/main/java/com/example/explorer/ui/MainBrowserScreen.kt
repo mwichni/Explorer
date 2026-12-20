@@ -16,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.explorer.data.FileItem
@@ -57,7 +58,6 @@ fun MainBrowserScreen(
     var clipboardFiles by remember { mutableStateOf<List<File>>(emptyList()) }
     var isCutOperation by remember { mutableStateOf(false) }
 
-    // Stany okien dialogowych i podglądów
     var showCreateDialog by remember { mutableStateOf<Boolean?>(null) }
     var renameTarget by remember { mutableStateOf<File?>(null) }
     var propertiesTarget by remember { mutableStateOf<File?>(null) }
@@ -70,12 +70,12 @@ fun MainBrowserScreen(
     var refreshTrigger by remember { mutableIntStateOf(0) }
 
     fun handleFileClick(file: File) {
-        val ext = file.extension.lowercase()
+        val ext = file.name.trim().substringAfterLast('.', "").lowercase()
         when {
             ext == "pdf" -> pdfFileToView = file
-            ext in setOf("zip", "rar", "7z") -> archiveFileToView = file
+            CompressionUtils.isArchiveFile(file.name.trim()) -> archiveFileToView = file
             isImageFile(file.name) -> imageFileToView = file
-            isTextFile(file.name) || file.extension.isEmpty() -> textFileToEdit = file
+            isTextFile(file.name) || ext.isEmpty() -> textFileToEdit = file
             else -> onOpenFile(file)
         }
     }
@@ -106,8 +106,14 @@ fun MainBrowserScreen(
                     compareBy<FileItem> { !it.isDirectory }.then(
                         when (sortBy) {
                             "NAME_DESC" -> compareByDescending { it.name.lowercase() }
-                            "SIZE_DESC" -> compareByDescending { it.size }
                             "DATE_DESC" -> compareByDescending { it.lastModified }
+                            "DATE_ASC" -> compareBy { it.lastModified }
+                            "SIZE_DESC" -> compareByDescending { it.size }
+                            "SIZE_ASC" -> compareBy { it.size }
+                            "TYPE_ASC" -> compareBy<FileItem> { it.name.substringAfterLast('.', "").lowercase() }
+                                .thenBy { it.name.lowercase() }
+                            "TYPE_DESC" -> compareByDescending<FileItem> { it.name.substringAfterLast('.', "").lowercase() }
+                                .thenByDescending { it.name.lowercase() }
                             else -> compareBy { it.name.lowercase() }
                         }
                     )
@@ -148,6 +154,7 @@ fun MainBrowserScreen(
                     rootDir = rootDir,
                     isGridView = isGridView,
                     showHidden = showHidden,
+                    currentSortBy = sortBy,
                     onNavigateTo = { dir ->
                         selectedPaths = emptySet()
                         onNavigateTo(dir.absolutePath)
@@ -291,21 +298,37 @@ fun MainBrowserScreen(
                                 containerColor = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant
                             )
                         ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp).fillMaxWidth(),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                if (item.isDirectory) {
-                                    FolderVectorIcon(modifier = Modifier.size(40.dp))
-                                } else {
-                                    FileVectorIcon(fileName = item.name, modifier = Modifier.size(40.dp))
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                Column(
+                                    modifier = Modifier
+                                        .padding(top = 24.dp, bottom = 10.dp, start = 8.dp, end = 8.dp)
+                                        .fillMaxWidth(),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    if (item.isDirectory) {
+                                        FolderVectorIcon(modifier = Modifier.size(40.dp))
+                                    } else {
+                                        FileVectorIcon(fileName = item.name, modifier = Modifier.size(40.dp))
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        text = item.name,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
-                                Spacer(Modifier.height(6.dp))
-                                Text(
-                                    text = item.name,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
+
+                                Checkbox(
+                                    checked = isSelected,
+                                    onCheckedChange = { checked ->
+                                        selectedPaths = if (checked) selectedPaths + itemPath else selectedPaths - itemPath
+                                    },
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(32.dp)
+                                        .padding(2.dp)
                                 )
                             }
                         }
@@ -474,7 +497,7 @@ fun MainBrowserScreen(
         ImageViewerDialog(initialFile = file, onDismiss = { imageFileToView = null })
     }
 
-        archiveFileToView?.let { file ->
+    archiveFileToView?.let { file ->
         ZipViewerDialog(
             file = file,
             onDismiss = { archiveFileToView = null },
