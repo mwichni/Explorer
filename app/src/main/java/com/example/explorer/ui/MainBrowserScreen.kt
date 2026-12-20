@@ -59,7 +59,6 @@ fun MainBrowserScreen(
     var clipboardFiles by remember { mutableStateOf<List<File>>(emptyList()) }
     var isCutOperation by remember { mutableStateOf(false) }
 
-    // Stany okien dialogowych i galerii
     var showCreateDialog by remember { mutableStateOf<Boolean?>(null) }
     var renameTarget by remember { mutableStateOf<File?>(null) }
     var propertiesTarget by remember { mutableStateOf<File?>(null) }
@@ -69,7 +68,6 @@ fun MainBrowserScreen(
     var archiveFileToView by remember { mutableStateOf<File?>(null) }
     var refreshTrigger by remember { mutableIntStateOf(0) }
 
-    // Stany otwartych kart dla PDF i plików tekstowych
     val openDocTabs = remember { mutableStateListOf<DocumentTab>() }
     var activeDocTabIndex by remember { mutableIntStateOf(0) }
     var isDocTabsVisible by remember { mutableStateOf(false) }
@@ -139,7 +137,7 @@ fun MainBrowserScreen(
         isLoading = false
     }
 
-    BackHandler(enabled = isSearching || selectedPaths.isNotEmpty() || canGoBack) {
+    BackHandler(enabled = imageFileToView == null && (isSearching || selectedPaths.isNotEmpty() || canGoBack)) {
         when {
             isSearching -> {
                 isSearching = false
@@ -153,421 +151,422 @@ fun MainBrowserScreen(
             }
         }
     }
-    Scaffold(
-        topBar = {
-            if (isSearching) {
-                SearchCompactBar(
-                    query = searchQuery,
-                    onQueryChange = { searchQuery = it },
-                    onCloseSearch = {
-                        isSearching = false
-                        searchQuery = ""
-                    }
-                )
-            } else {
-                CompactFolderBar(
-                    currentDir = currentDir,
-                    rootDir = rootDir,
-                    isGridView = isGridView,
-                    showHidden = showHidden,
-                    currentSortBy = sortBy,
-                    onNavigateTo = { dir ->
-                        selectedPaths = emptySet()
-                        onNavigateTo(dir.absolutePath)
-                    },
-                    onStartSearch = { isSearching = true },
-                    onToggleView = { isGridView = !isGridView },
-                    onToggleHidden = { showHidden = !showHidden },
-                    onSortSelected = { sortBy = it },
-                    onCreateFolder = { showCreateDialog = true },
-                    onCreateFile = { showCreateDialog = false }
-                )
-            }
-        },
-        bottomBar = {
-            Column {
-                // Pasek zminimalizowanych kart PDF/Tekst
-                if (openDocTabs.isNotEmpty() && !isDocTabsVisible) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.tertiaryContainer,
-                        tonalElevation = 3.dp
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "📑 Otwarte karty (${openDocTabs.size})",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                TextButton(onClick = { openDocTabs.clear() }) {
-                                    Text("Zamknij")
-                                }
-                                Button(
-                                    onClick = { isDocTabsVisible = true },
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-                                ) {
-                                    Text("Pokaż")
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if (selectedPaths.isNotEmpty()) {
-                    SelectionActionBar(
-                        selectedCount = selectedPaths.size,
-                        onClearSelection = { selectedPaths = emptySet() },
-                        onSelectAll = { selectedPaths = fileList.mapNotNull { it.uri.path }.toSet() },
-                        onCopySelected = {
-                            clipboardFiles = selectedPaths.map { File(it) }
-                            isCutOperation = false
-                            selectedPaths = emptySet()
-                            Toast.makeText(context, "Skopiowano (${clipboardFiles.size})", Toast.LENGTH_SHORT).show()
-                        },
-                        onCutSelected = {
-                            clipboardFiles = selectedPaths.map { File(it) }
-                            isCutOperation = true
-                            selectedPaths = emptySet()
-                            Toast.makeText(context, "Wycięto (${clipboardFiles.size})", Toast.LENGTH_SHORT).show()
-                        },
-                        onDeleteSelected = { showDeleteConfirm = true },
-                        onCompressSelected = { showCompressDialog = true },
-                        onRenameSingle = {
-                            selectedPaths.firstOrNull()?.let { renameTarget = File(it) }
-                            selectedPaths = emptySet()
-                        },
-                        onPropertiesSingle = {
-                            selectedPaths.firstOrNull()?.let { propertiesTarget = File(it) }
-                            selectedPaths = emptySet()
-                        },
-                        onOpenNewWindowSingle = {
-                            selectedPaths.firstOrNull()?.let { openInNewWindow(context, File(it)) }
-                            selectedPaths = emptySet()
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            topBar = {
+                if (isSearching) {
+                    SearchCompactBar(
+                        query = searchQuery,
+                        onQueryChange = { searchQuery = it },
+                        onCloseSearch = {
+                            isSearching = false
+                            searchQuery = ""
                         }
                     )
+                } else {
+                    CompactFolderBar(
+                        currentDir = currentDir,
+                        rootDir = rootDir,
+                        isGridView = isGridView,
+                        showHidden = showHidden,
+                        currentSortBy = sortBy,
+                        onNavigateTo = { dir ->
+                            selectedPaths = emptySet()
+                            onNavigateTo(dir.absolutePath)
+                        },
+                        onStartSearch = { isSearching = true },
+                        onToggleView = { isGridView = !isGridView },
+                        onToggleHidden = { showHidden = !showHidden },
+                        onSortSelected = { sortBy = it },
+                        onCreateFolder = { showCreateDialog = true },
+                        onCreateFile = { showCreateDialog = false }
+                    )
                 }
-
-                if (clipboardFiles.isNotEmpty()) {
-                    Surface(tonalElevation = 4.dp) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+            },
+            bottomBar = {
+                Column {
+                    if (openDocTabs.isNotEmpty() && !isDocTabsVisible) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            tonalElevation = 3.dp
                         ) {
-                            Text(
-                                text = "${if (isCutOperation) "Przenieś" else "Wklej"}: ${clipboardFiles.size} elem.",
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                TextButton(onClick = { clipboardFiles = emptyList() }) {
-                                    Text("Anuluj")
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "📑 Otwarte karty (${openDocTabs.size})",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    TextButton(onClick = { openDocTabs.clear() }) {
+                                        Text("Zamknij")
+                                    }
+                                    Button(
+                                        onClick = { isDocTabsVisible = true },
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                                    ) {
+                                        Text("Pokaż")
+                                    }
                                 }
-                                Button(onClick = {
-                                    scope.launch(Dispatchers.IO) {
-                                        var errors = 0
-                                        clipboardFiles.forEach { src ->
-                                            val dest = File(currentDir, src.name)
-                                            if (dest.canonicalPath.startsWith(src.canonicalPath)) {
-                                                errors++
-                                            } else {
-                                                val ok = if (isCutOperation) {
-                                                    src.renameTo(dest) || (src.copyRecursively(dest, overwrite = true) && src.deleteRecursively())
+                            }
+                        }
+                    }
+
+                    if (selectedPaths.isNotEmpty()) {
+                        SelectionActionBar(
+                            selectedCount = selectedPaths.size,
+                            onClearSelection = { selectedPaths = emptySet() },
+                            onSelectAll = { selectedPaths = fileList.mapNotNull { it.uri.path }.toSet() },
+                            onCopySelected = {
+                                clipboardFiles = selectedPaths.map { File(it) }
+                                isCutOperation = false
+                                selectedPaths = emptySet()
+                                Toast.makeText(context, "Skopiowano (${clipboardFiles.size})", Toast.LENGTH_SHORT).show()
+                            },
+                            onCutSelected = {
+                                clipboardFiles = selectedPaths.map { File(it) }
+                                isCutOperation = true
+                                selectedPaths = emptySet()
+                                Toast.makeText(context, "Wycięto (${clipboardFiles.size})", Toast.LENGTH_SHORT).show()
+                            },
+                            onDeleteSelected = { showDeleteConfirm = true },
+                            onCompressSelected = { showCompressDialog = true },
+                            onRenameSingle = {
+                                selectedPaths.firstOrNull()?.let { renameTarget = File(it) }
+                                selectedPaths = emptySet()
+                            },
+                            onPropertiesSingle = {
+                                selectedPaths.firstOrNull()?.let { propertiesTarget = File(it) }
+                                selectedPaths = emptySet()
+                            },
+                            onOpenNewWindowSingle = {
+                                selectedPaths.firstOrNull()?.let { openInNewWindow(context, File(it)) }
+                                selectedPaths = emptySet()
+                            }
+                        )
+                    }
+
+                    if (clipboardFiles.isNotEmpty()) {
+                        Surface(tonalElevation = 4.dp) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${if (isCutOperation) "Przenieś" else "Wklej"}: ${clipboardFiles.size} elem.",
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    TextButton(onClick = { clipboardFiles = emptyList() }) {
+                                        Text("Anuluj")
+                                    }
+                                    Button(onClick = {
+                                        scope.launch(Dispatchers.IO) {
+                                            var errors = 0
+                                            clipboardFiles.forEach { src ->
+                                                val dest = File(currentDir, src.name)
+                                                if (dest.canonicalPath.startsWith(src.canonicalPath)) {
+                                                    errors++
                                                 } else {
-                                                    src.copyRecursively(dest, overwrite = true)
+                                                    val ok = if (isCutOperation) {
+                                                        src.renameTo(dest) || (src.copyRecursively(dest, overwrite = true) && src.deleteRecursively())
+                                                    } else {
+                                                        src.copyRecursively(dest, overwrite = true)
+                                                    }
+                                                    if (!ok) errors++
                                                 }
-                                                if (!ok) errors++
+                                            }
+                                            withContext(Dispatchers.Main) {
+                                                clipboardFiles = emptyList()
+                                                refreshTrigger++
+                                                Toast.makeText(context, if (errors == 0) "Gotowe" else "Błędy: $errors", Toast.LENGTH_SHORT).show()
                                             }
                                         }
-                                        withContext(Dispatchers.Main) {
-                                            clipboardFiles = emptyList()
-                                            refreshTrigger++
-                                            Toast.makeText(context, if (errors == 0) "Gotowe" else "Błędy: $errors", Toast.LENGTH_SHORT).show()
-                                        }
+                                    }) {
+                                        Text("Wklej tutaj")
                                     }
-                                }) {
-                                    Text("Wklej tutaj")
                                 }
                             }
                         }
                     }
                 }
             }
-        }
-    ) { padding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-        ) {
-            if (isLoading) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter))
-            }
+        ) { padding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+            ) {
+                if (isLoading) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter))
+                }
 
-            if (!isLoading && fileList.isEmpty()) {
-                Text(
-                    text = "Katalog jest pusty",
-                    modifier = Modifier.align(Alignment.Center),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else if (isGridView) {
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 110.dp),
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(8.dp)
-                ) {
-                    items(fileList, key = { it.uri.toString() }) { item ->
-                        val itemPath = item.uri.path ?: ""
-                        val isSelected = itemPath in selectedPaths
-                        Card(
-                            modifier = Modifier
-                                .padding(4.dp)
-                                .combinedClickable(
-                                    onClick = {
-                                        if (selectedPaths.isNotEmpty()) {
+                if (!isLoading && fileList.isEmpty()) {
+                    Text(
+                        text = "Katalog jest pusty",
+                        modifier = Modifier.align(Alignment.Center),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else if (isGridView) {
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 110.dp),
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(8.dp)
+                    ) {
+                        items(fileList, key = { it.uri.toString() }) { item ->
+                            val itemPath = item.uri.path ?: ""
+                            val isSelected = itemPath in selectedPaths
+                            Card(
+                                modifier = Modifier
+                                    .padding(4.dp)
+                                    .combinedClickable(
+                                        onClick = {
+                                            if (selectedPaths.isNotEmpty()) {
+                                                selectedPaths = if (isSelected) selectedPaths - itemPath else selectedPaths + itemPath
+                                            } else if (item.isDirectory) {
+                                                onNavigateTo(itemPath)
+                                            } else {
+                                                handleFileClick(File(itemPath))
+                                            }
+                                        },
+                                        onLongClick = {
                                             selectedPaths = if (isSelected) selectedPaths - itemPath else selectedPaths + itemPath
-                                        } else if (item.isDirectory) {
-                                            onNavigateTo(itemPath)
-                                        } else {
-                                            handleFileClick(File(itemPath))
                                         }
-                                    },
-                                    onLongClick = {
-                                        selectedPaths = if (isSelected) selectedPaths - itemPath else selectedPaths + itemPath
+                                    ),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant
+                                )
+                            ) {
+                                Box(modifier = Modifier.fillMaxWidth()) {
+                                    Column(
+                                        modifier = Modifier
+                                            .padding(top = 24.dp, bottom = 10.dp, start = 8.dp, end = 8.dp)
+                                            .fillMaxWidth(),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        FileThumbnailOrIcon(
+                                            file = File(itemPath),
+                                            isDirectory = item.isDirectory,
+                                            modifier = Modifier.size(48.dp)
+                                        )
+                                        Spacer(Modifier.height(6.dp))
+                                        Text(
+                                            text = item.name,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
-                                ),
-                            colors = CardDefaults.cardColors(
-                                containerColor = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant
-                            )
-                        ) {
-                            Box(modifier = Modifier.fillMaxWidth()) {
-                                Column(
-                                    modifier = Modifier
-                                        .padding(top = 24.dp, bottom = 10.dp, start = 8.dp, end = 8.dp)
-                                        .fillMaxWidth(),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    FileThumbnailOrIcon(
-                                        file = File(itemPath),
-                                        isDirectory = item.isDirectory,
-                                        modifier = Modifier.size(48.dp)
-                                    )
-                                    Spacer(Modifier.height(6.dp))
-                                    Text(
-                                        text = item.name,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        textAlign = TextAlign.Center,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
+
+                                    Checkbox(
+                                        checked = isSelected,
+                                        onCheckedChange = { checked ->
+                                            selectedPaths = if (checked) selectedPaths + itemPath else selectedPaths - itemPath
+                                        },
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .size(32.dp)
+                                            .padding(2.dp)
                                     )
                                 }
+                            }
+                        }
+                    }
+                } else {
+                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                        items(fileList, key = { it.uri.toString() }) { item ->
+                            val itemPath = item.uri.path ?: ""
+                            val isSelected = itemPath in selectedPaths
+                            val dateText = remember(item.lastModified) { dateFormat.format(Date(item.lastModified)) }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .combinedClickable(
+                                        onClick = {
+                                            if (selectedPaths.isNotEmpty()) {
+                                                selectedPaths = if (isSelected) selectedPaths - itemPath else selectedPaths + itemPath
+                                            } else if (item.isDirectory) {
+                                                onNavigateTo(itemPath)
+                                            } else {
+                                                handleFileClick(File(itemPath))
+                                            }
+                                        },
+                                        onLongClick = {
+                                            selectedPaths = if (isSelected) selectedPaths - itemPath else selectedPaths + itemPath
+                                        }
+                                    )
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                FileThumbnailOrIcon(
+                                    file = File(itemPath),
+                                    isDirectory = item.isDirectory,
+                                    modifier = Modifier.size(38.dp)
+                                )
+
+                                Spacer(Modifier.width(14.dp))
+
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = item.name,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = if (item.isDirectory) "${item.childCount} elem." else formatFileSize(item.size),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+
+                                Spacer(Modifier.width(8.dp))
+
+                                Text(
+                                    text = dateText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+
+                                Spacer(Modifier.width(8.dp))
 
                                 Checkbox(
                                     checked = isSelected,
                                     onCheckedChange = { checked ->
                                         selectedPaths = if (checked) selectedPaths + itemPath else selectedPaths - itemPath
-                                    },
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .size(32.dp)
-                                        .padding(2.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            } else {
-                LazyColumn(modifier = Modifier.fillMaxSize()) {
-                    items(fileList, key = { it.uri.toString() }) { item ->
-                        val itemPath = item.uri.path ?: ""
-                        val isSelected = itemPath in selectedPaths
-                        val dateText = remember(item.lastModified) { dateFormat.format(Date(item.lastModified)) }
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .combinedClickable(
-                                    onClick = {
-                                        if (selectedPaths.isNotEmpty()) {
-                                            selectedPaths = if (isSelected) selectedPaths - itemPath else selectedPaths + itemPath
-                                        } else if (item.isDirectory) {
-                                            onNavigateTo(itemPath)
-                                        } else {
-                                            handleFileClick(File(itemPath))
-                                        }
-                                    },
-                                    onLongClick = {
-                                        selectedPaths = if (isSelected) selectedPaths - itemPath else selectedPaths + itemPath
                                     }
                                 )
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            FileThumbnailOrIcon(
-                                file = File(itemPath),
-                                isDirectory = item.isDirectory,
-                                modifier = Modifier.size(38.dp)
-                            )
-
-                            Spacer(Modifier.width(14.dp))
-
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = item.name,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    text = if (item.isDirectory) "${item.childCount} elem." else formatFileSize(item.size),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
                             }
-
-                            Spacer(Modifier.width(8.dp))
-
-                            Text(
-                                text = dateText,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-
-                            Spacer(Modifier.width(8.dp))
-
-                            Checkbox(
-                                checked = isSelected,
-                                onCheckedChange = { checked ->
-                                    selectedPaths = if (checked) selectedPaths + itemPath else selectedPaths - itemPath
-                                }
-                            )
                         }
                     }
                 }
             }
         }
-    }
-    showCreateDialog?.let { isDir ->
-        CreateNewDialog(
-            isDirectory = isDir,
-            onDismiss = { showCreateDialog = null },
-            onConfirm = { name ->
-                val target = File(currentDir, name)
-                val created = if (isDir) target.mkdirs() else target.createNewFile()
-                showCreateDialog = null
-                if (created) refreshTrigger++
-                else Toast.makeText(context, "Nie udało się utworzyć", Toast.LENGTH_SHORT).show()
-            }
-        )
-    }
-
-    renameTarget?.let { file ->
-        RenameDialog(
-            currentName = file.name,
-            onDismiss = { renameTarget = null },
-            onConfirm = { newName ->
-                val dest = File(file.parentFile, newName)
-                val ok = file.renameTo(dest)
-                renameTarget = null
-                if (ok) refreshTrigger++
-                else Toast.makeText(context, "Błąd zmiany nazwy", Toast.LENGTH_SHORT).show()
-            }
-        )
-    }
-
-    propertiesTarget?.let { file ->
-        FilePropertiesDialog(
-            file = file,
-            onDismiss = { propertiesTarget = null }
-        )
-    }
-
-    if (showDeleteConfirm) {
-        DeleteConfirmDialog(
-            count = selectedPaths.size,
-            onDismiss = { showDeleteConfirm = false },
-            onConfirm = {
-                val toDelete = selectedPaths.map { File(it) }
-                showDeleteConfirm = false
-                selectedPaths = emptySet()
-                scope.launch(Dispatchers.IO) {
-                    toDelete.forEach { it.deleteRecursively() }
-                    withContext(Dispatchers.Main) {
-                        refreshTrigger++
-                        Toast.makeText(context, "Usunięto", Toast.LENGTH_SHORT).show()
-                    }
+        showCreateDialog?.let { isDir ->
+            CreateNewDialog(
+                isDirectory = isDir,
+                onDismiss = { showCreateDialog = null },
+                onConfirm = { name ->
+                    val target = File(currentDir, name)
+                    val created = if (isDir) target.mkdirs() else target.createNewFile()
+                    showCreateDialog = null
+                    if (created) refreshTrigger++
+                    else Toast.makeText(context, "Nie udało się utworzyć", Toast.LENGTH_SHORT).show()
                 }
-            }
-        )
-    }
-
-    if (showCompressDialog) {
-        val defaultName = if (selectedPaths.size == 1) File(selectedPaths.first()).nameWithoutExtension else "Archiwum"
-        CompressZipDialog(
-            defaultArchiveName = defaultName,
-            onDismiss = { showCompressDialog = false },
-            onConfirm = { zipName ->
-                val filesToZip = selectedPaths.map { File(it) }
-                val destZip = File(currentDir, zipName)
-                showCompressDialog = false
-                selectedPaths = emptySet()
-                scope.launch(Dispatchers.IO) {
-                    CompressionUtils.zipFiles(filesToZip, destZip)
-                    withContext(Dispatchers.Main) {
-                        refreshTrigger++
-                        Toast.makeText(context, "Utworzono $zipName", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
-        )
-    }
-
-    if (isDocTabsVisible && openDocTabs.isNotEmpty()) {
-        DocumentTabsDialog(
-            tabs = openDocTabs,
-            activeIndex = activeDocTabIndex,
-            onSelectTab = { activeDocTabIndex = it },
-            onCloseTab = { indexToClose ->
-                if (indexToClose in openDocTabs.indices) {
-                    openDocTabs.removeAt(indexToClose)
-                    if (openDocTabs.isEmpty()) {
-                        isDocTabsVisible = false
-                    } else {
-                        activeDocTabIndex = activeDocTabIndex.coerceAtMost(openDocTabs.lastIndex)
-                    }
-                }
-            },
-            onMinimize = { isDocTabsVisible = false },
-            onSaved = { refreshTrigger++ }
-        )
-    }
-
-    imageFileToView?.let { file ->
-        val folderImages = remember(fileList) {
-            fileList
-                .filter { !it.isDirectory && isImageFile(it.name) }
-                .mapNotNull { it.uri.path?.let { path -> File(path) } }
+            )
         }
-        ImageViewerDialog(
-            initialFile = file,
-            imageFiles = folderImages,
-            onDismiss = { imageFileToView = null }
-        )
-    }
 
-    archiveFileToView?.let { file ->
-        ZipViewerDialog(
-            file = file,
-            onDismiss = { archiveFileToView = null },
-            onExtracted = { refreshTrigger++ }
-        )
+        renameTarget?.let { file ->
+            RenameDialog(
+                currentName = file.name,
+                onDismiss = { renameTarget = null },
+                onConfirm = { newName ->
+                    val dest = File(file.parentFile, newName)
+                    val ok = file.renameTo(dest)
+                    renameTarget = null
+                    if (ok) refreshTrigger++
+                    else Toast.makeText(context, "Błąd zmiany nazwy", Toast.LENGTH_SHORT).show()
+                }
+            )
+        }
+
+        propertiesTarget?.let { file ->
+            FilePropertiesDialog(
+                file = file,
+                onDismiss = { propertiesTarget = null }
+            )
+        }
+
+        if (showDeleteConfirm) {
+            DeleteConfirmDialog(
+                count = selectedPaths.size,
+                onDismiss = { showDeleteConfirm = false },
+                onConfirm = {
+                    val toDelete = selectedPaths.map { File(it) }
+                    showDeleteConfirm = false
+                    selectedPaths = emptySet()
+                    scope.launch(Dispatchers.IO) {
+                        toDelete.forEach { it.deleteRecursively() }
+                        withContext(Dispatchers.Main) {
+                            refreshTrigger++
+                            Toast.makeText(context, "Usunięto", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            )
+        }
+
+        if (showCompressDialog) {
+            val defaultName = if (selectedPaths.size == 1) File(selectedPaths.first()).nameWithoutExtension else "Archiwum"
+            CompressZipDialog(
+                defaultArchiveName = defaultName,
+                onDismiss = { showCompressDialog = false },
+                onConfirm = { zipName ->
+                    val filesToZip = selectedPaths.map { File(it) }
+                    val destZip = File(currentDir, zipName)
+                    showCompressDialog = false
+                    selectedPaths = emptySet()
+                    scope.launch(Dispatchers.IO) {
+                        CompressionUtils.zipFiles(filesToZip, destZip)
+                        withContext(Dispatchers.Main) {
+                            refreshTrigger++
+                            Toast.makeText(context, "Utworzono $zipName", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            )
+        }
+
+        if (isDocTabsVisible && openDocTabs.isNotEmpty()) {
+            DocumentTabsDialog(
+                tabs = openDocTabs,
+                activeIndex = activeDocTabIndex,
+                onSelectTab = { activeDocTabIndex = it },
+                onCloseTab = { indexToClose ->
+                    if (indexToClose in openDocTabs.indices) {
+                        openDocTabs.removeAt(indexToClose)
+                        if (openDocTabs.isEmpty()) {
+                            isDocTabsVisible = false
+                        } else {
+                            activeDocTabIndex = activeDocTabIndex.coerceAtMost(openDocTabs.lastIndex)
+                        }
+                    }
+                },
+                onMinimize = { isDocTabsVisible = false },
+                onSaved = { refreshTrigger++ }
+            )
+        }
+
+        imageFileToView?.let { file ->
+            val folderImages = remember(fileList) {
+                fileList
+                    .filter { !it.isDirectory && isImageFile(it.name) }
+                    .mapNotNull { it.uri.path?.let { path -> File(path) } }
+            }
+            ImageViewerDialog(
+                initialFile = file,
+                imageFiles = folderImages,
+                onDismiss = { imageFileToView = null }
+            )
+        }
+
+        archiveFileToView?.let { file ->
+            ZipViewerDialog(
+                file = file,
+                onDismiss = { archiveFileToView = null },
+                onExtracted = { refreshTrigger++ }
+            )
+        }
     }
 }

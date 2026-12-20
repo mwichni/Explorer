@@ -405,7 +405,7 @@ fun ImageViewerDialog(
 
     Surface(
         color = Color.Black,
-        modifier = Modifier.fillMaxSize()
+        modifier = Modifier.fillMaxSize().androidx.compose.ui.zIndex(10f)
     ) {
         Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
             Row(
