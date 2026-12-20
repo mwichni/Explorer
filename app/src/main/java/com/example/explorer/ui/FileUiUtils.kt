@@ -33,6 +33,7 @@ import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.util.VLCVideoLayout
 import java.io.File
 import java.util.Locale
+import androidx.compose.runtime.saveable.rememberSaveable
 
 fun openFileWith(context: Context, file: File) {
     try {
@@ -94,16 +95,21 @@ fun VideoPlayerScreen(fileUri: Uri, onDismiss: () -> Unit) {
     val mediaPlayer = remember { MediaPlayer(libVlc) }
 
     var isPlaying by remember { mutableStateOf(true) }
-    var currentTimeMs by remember { mutableLongStateOf(0L) }
+        var currentTimeMs by rememberSaveable(filePath) { mutableLongStateOf(0L) }
     var totalTimeMs by remember { mutableLongStateOf(0L) }
     var isSeeking by remember { mutableStateOf(false) }
 
     LaunchedEffect(filePath) {
+        val resumePosition = currentTimeMs
         val media = Media(libVlc, filePath)
         media.setHWDecoderEnabled(true, false)
         mediaPlayer.media = media
         media.release()
         mediaPlayer.play()
+        if (resumePosition > 500L) {
+            delay(150)
+            mediaPlayer.time = resumePosition
+        }
     }
 
     LaunchedEffect(mediaPlayer) {
