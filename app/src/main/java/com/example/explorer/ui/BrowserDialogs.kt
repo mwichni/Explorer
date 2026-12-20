@@ -335,6 +335,7 @@ fun PdfViewerDialog(file: File, onDismiss: () -> Unit) {
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun ImageViewerDialog(
     file: File? = null,
@@ -344,8 +345,22 @@ fun ImageViewerDialog(
 ) {
     val context = LocalContext.current
     val targetFile = initialFile ?: file ?: return
-    val bitmap = remember(targetFile) { BitmapFactory.decodeFile(targetFile.absolutePath) }
+    val allImages = remember(targetFile, imageFiles) {
+        if (imageFiles.isNotEmpty() && imageFiles.any { it.absolutePath == targetFile.absolutePath }) {
+            imageFiles
+        } else {
+            listOf(targetFile)
+        }
+    }
+    val initialIndex = remember(allImages, targetFile) {
+        allImages.indexOfFirst { it.absolutePath == targetFile.absolutePath }.coerceAtLeast(0)
+    }
+    val pagerState = androidx.compose.foundation.pager.rememberPagerState(
+        initialPage = initialIndex,
+        pageCount = { allImages.size }
+    )
     var isFullScreen by remember { mutableStateOf(false) }
+    val currentFile = allImages.getOrElse(pagerState.currentPage) { targetFile }
 
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,
@@ -354,7 +369,7 @@ fun ImageViewerDialog(
         Surface(
             shape = if (isFullScreen) MaterialTheme.shapes.extraSmall else MaterialTheme.shapes.extraLarge,
             tonalElevation = 6.dp,
-            modifier = if (isFullScreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth().heightIn(min = 300.dp, max = 560.dp)
+            modifier = if (isFullScreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth().heightIn(min = 340.dp, max = 580.dp)
         ) {
             Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
                 Row(
@@ -362,27 +377,59 @@ fun ImageViewerDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(targetFile.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = currentFile.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (allImages.size > 1) {
+                            Text(
+                                text = "Zdjęcie ${pagerState.currentPage + 1} z ${allImages.size} (przesuń palcem)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                     IconButton(onClick = { isFullScreen = !isFullScreen }) {
                         FullScreenToggleIcon(isFullScreen = isFullScreen, tint = LocalContentColor.current)
                     }
-                    IconButton(onClick = { openInNewWindow(context, targetFile); onDismiss() }) {
+                    IconButton(onClick = { openInNewWindow(context, currentFile); onDismiss() }) {
                         OpenNewWindowIcon(tint = LocalContentColor.current)
                     }
                 }
 
                 Spacer(Modifier.height(8.dp))
 
-                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    if (bitmap != null) {
-                        val imageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
-                        Image(
-                            bitmap = imageBitmap,
-                            contentDescription = targetFile.name,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        Text("Nie można wczytać obrazu")
+                androidx.compose.foundation.pager.HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .background(Color.Black, androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                ) { pageIndex ->
+                    val pageFile = allImages[pageIndex]
+                    var pageBitmap by remember(pageFile.absolutePath) { mutableStateOf<android.graphics.Bitmap?>(null) }
+
+                    LaunchedEffect(pageFile.absolutePath) {
+                        withContext(Dispatchers.IO) {
+                            val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
+                            pageBitmap = BitmapFactory.decodeFile(pageFile.absolutePath, opts)
+                        }
+                    }
+
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        if (pageBitmap != null) {
+                            Image(
+                                bitmap = pageBitmap!!.asImageBitmap(),
+                                contentDescription = pageFile.name,
+                                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            CircularProgressIndicator(color = Color.White)
+                        }
                     }
                 }
 
@@ -395,6 +442,7 @@ fun ImageViewerDialog(
         }
     }
 }
+
 @Composable
 fun TextEditorDialog(
     file: File,

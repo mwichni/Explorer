@@ -16,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -58,24 +59,39 @@ fun MainBrowserScreen(
     var clipboardFiles by remember { mutableStateOf<List<File>>(emptyList()) }
     var isCutOperation by remember { mutableStateOf(false) }
 
+    // Stany okien dialogowych i galerii
     var showCreateDialog by remember { mutableStateOf<Boolean?>(null) }
     var renameTarget by remember { mutableStateOf<File?>(null) }
     var propertiesTarget by remember { mutableStateOf<File?>(null) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showCompressDialog by remember { mutableStateOf(false) }
-    var pdfFileToView by remember { mutableStateOf<File?>(null) }
-    var textFileToEdit by remember { mutableStateOf<File?>(null) }
     var imageFileToView by remember { mutableStateOf<File?>(null) }
     var archiveFileToView by remember { mutableStateOf<File?>(null) }
     var refreshTrigger by remember { mutableIntStateOf(0) }
 
+    // Stany otwartych kart dla PDF i plików tekstowych
+    val openDocTabs = remember { mutableStateListOf<DocumentTab>() }
+    var activeDocTabIndex by remember { mutableIntStateOf(0) }
+    var isDocTabsVisible by remember { mutableStateOf(false) }
+
+    fun openDocumentInTab(file: File, isPdf: Boolean) {
+        val existingIdx = openDocTabs.indexOfFirst { it.file.absolutePath == file.absolutePath }
+        if (existingIdx != -1) {
+            activeDocTabIndex = existingIdx
+        } else {
+            openDocTabs.add(DocumentTab(file = file, isPdf = isPdf))
+            activeDocTabIndex = openDocTabs.lastIndex
+        }
+        isDocTabsVisible = true
+    }
+
     fun handleFileClick(file: File) {
         val ext = file.name.trim().substringAfterLast('.', "").lowercase()
         when {
-            ext == "pdf" -> pdfFileToView = file
+            ext == "pdf" -> openDocumentInTab(file, isPdf = true)
             CompressionUtils.isArchiveFile(file.name.trim()) -> archiveFileToView = file
             isImageFile(file.name) -> imageFileToView = file
-            isTextFile(file.name) || ext.isEmpty() -> textFileToEdit = file
+            isTextFile(file.name) || ext.isEmpty() -> openDocumentInTab(file, isPdf = false)
             else -> onOpenFile(file)
         }
     }
@@ -170,6 +186,39 @@ fun MainBrowserScreen(
         },
         bottomBar = {
             Column {
+                // Pasek zminimalizowanych kart PDF/Tekst
+                if (openDocTabs.isNotEmpty() && !isDocTabsVisible) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        tonalElevation = 3.dp
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "📑 Otwarte karty (${openDocTabs.size})",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                TextButton(onClick = { openDocTabs.clear() }) {
+                                    Text("Zamknij")
+                                }
+                                Button(
+                                    onClick = { isDocTabsVisible = true },
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                                ) {
+                                    Text("Pokaż")
+                                }
+                            }
+                        }
+                    }
+                }
+
                 if (selectedPaths.isNotEmpty()) {
                     SelectionActionBar(
                         selectedCount = selectedPaths.size,
@@ -481,20 +530,37 @@ fun MainBrowserScreen(
         )
     }
 
-    pdfFileToView?.let { file ->
-        PdfViewerDialog(file = file, onDismiss = { pdfFileToView = null })
-    }
-
-    textFileToEdit?.let { file ->
-        TextEditorDialog(
-            file = file,
-            onDismiss = { textFileToEdit = null },
+    if (isDocTabsVisible && openDocTabs.isNotEmpty()) {
+        DocumentTabsDialog(
+            tabs = openDocTabs,
+            activeIndex = activeDocTabIndex,
+            onSelectTab = { activeDocTabIndex = it },
+            onCloseTab = { indexToClose ->
+                if (indexToClose in openDocTabs.indices) {
+                    openDocTabs.removeAt(indexToClose)
+                    if (openDocTabs.isEmpty()) {
+                        isDocTabsVisible = false
+                    } else {
+                        activeDocTabIndex = activeDocTabIndex.coerceAtMost(openDocTabs.lastIndex)
+                    }
+                }
+            },
+            onMinimize = { isDocTabsVisible = false },
             onSaved = { refreshTrigger++ }
         )
     }
 
     imageFileToView?.let { file ->
-        ImageViewerDialog(initialFile = file, onDismiss = { imageFileToView = null })
+        val folderImages = remember(fileList) {
+            fileList
+                .filter { !it.isDirectory && isImageFile(it.name) }
+                .mapNotNull { it.uri.path?.let { path -> File(path) } }
+        }
+        ImageViewerDialog(
+            initialFile = file,
+            imageFiles = folderImages,
+            onDismiss = { imageFileToView = null }
+        )
     }
 
     archiveFileToView?.let { file ->
