@@ -133,8 +133,37 @@ fun MainBrowserScreen(
     }
     Scaffold(
         topBar = {
-            when {
-                selectedPaths.isNotEmpty() -> {
+            if (isSearching) {
+                SearchCompactBar(
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    onCloseSearch = {
+                        isSearching = false
+                        searchQuery = ""
+                    }
+                )
+            } else {
+                CompactFolderBar(
+                    currentDir = currentDir,
+                    rootDir = rootDir,
+                    isGridView = isGridView,
+                    showHidden = showHidden,
+                    onNavigateTo = { dir ->
+                        selectedPaths = emptySet()
+                        onNavigateTo(dir.absolutePath)
+                    },
+                    onStartSearch = { isSearching = true },
+                    onToggleView = { isGridView = !isGridView },
+                    onToggleHidden = { showHidden = !showHidden },
+                    onSortSelected = { sortBy = it },
+                    onCreateFolder = { showCreateDialog = true },
+                    onCreateFile = { showCreateDialog = false }
+                )
+            }
+        },
+        bottomBar = {
+            Column {
+                if (selectedPaths.isNotEmpty()) {
                     SelectionActionBar(
                         selectedCount = selectedPaths.size,
                         onClearSelection = { selectedPaths = emptySet() },
@@ -167,78 +196,49 @@ fun MainBrowserScreen(
                         }
                     )
                 }
-                isSearching -> {
-                    SearchCompactBar(
-                        query = searchQuery,
-                        onQueryChange = { searchQuery = it },
-                        onCloseSearch = {
-                            isSearching = false
-                            searchQuery = ""
-                        }
-                    )
-                }
-                else -> {
-                    CompactFolderBar(
-                        currentDir = currentDir,
-                        rootDir = rootDir,
-                        isGridView = isGridView,
-                        showHidden = showHidden,
-                        onNavigateTo = { dir ->
-                            selectedPaths = emptySet()
-                            onNavigateTo(dir.absolutePath)
-                        },
-                        onStartSearch = { isSearching = true },
-                        onToggleView = { isGridView = !isGridView },
-                        onToggleHidden = { showHidden = !showHidden },
-                        onSortSelected = { sortBy = it },
-                        onCreateFolder = { showCreateDialog = true },
-                        onCreateFile = { showCreateDialog = false }
-                    )
-                }
-            }
-        },
-        bottomBar = {
-            if (clipboardFiles.isNotEmpty()) {
-                Surface(tonalElevation = 4.dp) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "${if (isCutOperation) "Przenieś" else "Wklej"}: ${clipboardFiles.size} elem.",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(onClick = { clipboardFiles = emptyList() }) {
-                                Text("Anuluj")
-                            }
-                            Button(onClick = {
-                                scope.launch(Dispatchers.IO) {
-                                    var errors = 0
-                                    clipboardFiles.forEach { src ->
-                                        val dest = File(currentDir, src.name)
-                                        if (dest.canonicalPath.startsWith(src.canonicalPath)) {
-                                            errors++
-                                        } else {
-                                            val ok = if (isCutOperation) {
-                                                src.renameTo(dest) || (src.copyRecursively(dest, overwrite = true) && src.deleteRecursively())
+
+                if (clipboardFiles.isNotEmpty()) {
+                    Surface(tonalElevation = 4.dp) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${if (isCutOperation) "Przenieś" else "Wklej"}: ${clipboardFiles.size} elem.",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(onClick = { clipboardFiles = emptyList() }) {
+                                    Text("Anuluj")
+                                }
+                                Button(onClick = {
+                                    scope.launch(Dispatchers.IO) {
+                                        var errors = 0
+                                        clipboardFiles.forEach { src ->
+                                            val dest = File(currentDir, src.name)
+                                            if (dest.canonicalPath.startsWith(src.canonicalPath)) {
+                                                errors++
                                             } else {
-                                                src.copyRecursively(dest, overwrite = true)
+                                                val ok = if (isCutOperation) {
+                                                    src.renameTo(dest) || (src.copyRecursively(dest, overwrite = true) && src.deleteRecursively())
+                                                } else {
+                                                    src.copyRecursively(dest, overwrite = true)
+                                                }
+                                                if (!ok) errors++
                                             }
-                                            if (!ok) errors++
+                                        }
+                                        withContext(Dispatchers.Main) {
+                                            clipboardFiles = emptyList()
+                                            refreshTrigger++
+                                            Toast.makeText(context, if (errors == 0) "Gotowe" else "Błędy: $errors", Toast.LENGTH_SHORT).show()
                                         }
                                     }
-                                    withContext(Dispatchers.Main) {
-                                        clipboardFiles = emptyList()
-                                        refreshTrigger++
-                                        Toast.makeText(context, if (errors == 0) "Gotowe" else "Błędy: $errors", Toast.LENGTH_SHORT).show()
-                                    }
+                                }) {
+                                    Text("Wklej tutaj")
                                 }
-                            }) {
-                                Text("Wklej tutaj")
                             }
                         }
                     }
