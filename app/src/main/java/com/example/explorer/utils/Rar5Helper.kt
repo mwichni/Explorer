@@ -1,5 +1,6 @@
 package com.example.explorer.utils
 
+import kotlinx.coroutines.CancellationException
 import net.sf.sevenzipjbinding.ExtractOperationResult
 import net.sf.sevenzipjbinding.IInArchive
 import net.sf.sevenzipjbinding.SevenZip
@@ -39,6 +40,8 @@ object Rar5Helper {
 
     fun extractAll(
         archiveFile: File,
+        isCancelled: () -> Boolean = { false },
+        onProgress: ((currentFile: String, bytesDone: Long, totalBytes: Long) -> Unit)? = null,
         resolveTargetFile: (entryPath: String) -> File
     ) {
         var randomAccessFile: RandomAccessFile? = null
@@ -47,24 +50,40 @@ object Rar5Helper {
             randomAccessFile = RandomAccessFile(archiveFile, "r")
             inArchive = SevenZip.openInArchive(null, RandomAccessFileInStream(randomAccessFile))
             val simpleInArchive = inArchive.simpleInterface
+            val items = simpleInArchive.archiveItems
 
-            for (item in simpleInArchive.archiveItems) {
+            val totalBytes = items.sumOf { if (it.isFolder) 0L else (it.size ?: 0L) }
+            var bytesDone = 0L
+            var lastReportedBytes = 0L
+
+            for (item in items) {
+                if (isCancelled()) throw CancellationException("Anulowano rozpakowywanie")
                 val path = item.path ?: continue
+                val displayName = path.replace('\\', '/').substringAfterLast('/')
                 val targetFile = resolveTargetFile(path)
 
                 if (item.isFolder) {
                     targetFile.mkdirs()
                 } else {
                     targetFile.parentFile?.mkdirs()
+                    onProgress?.invoke(displayName, bytesDone, totalBytes)
+
                     BufferedOutputStream(FileOutputStream(targetFile), 64 * 1024).use { bos ->
                         val result = item.extractSlow { data ->
+                            if (isCancelled()) throw CancellationException("Anulowano rozpakowywanie")
                             bos.write(data)
+                            bytesDone += data.size
+                            if (bytesDone - lastReportedBytes >= 65536L) {
+                                lastReportedBytes = bytesDone
+                                onProgress?.invoke(displayName, bytesDone, totalBytes)
+                            }
                             data.size
                         }
                         if (result != ExtractOperationResult.OK) {
                             throw Exception("Błąd wypakowywania pliku $path: $result")
                         }
                     }
+                    onProgress?.invoke(displayName, bytesDone, totalBytes)
                 }
             }
         } finally {
@@ -75,7 +94,9 @@ object Rar5Helper {
     fun extractSingle(
         archiveFile: File,
         targetEntryPath: String,
-        outputFile: File
+        outputFile: File,
+        isCancelled: () -> Boolean = { false },
+        onChunkWritten: ((bytesAdded: Long) -> Unit)? = null
     ): Boolean {
         var randomAccessFile: RandomAccessFile? = null
         var inArchive: IInArchive? = null
@@ -93,11 +114,15 @@ object Rar5Helper {
             outputFile.parentFile?.mkdirs()
             BufferedOutputStream(FileOutputStream(outputFile), 64 * 1024).use { bos ->
                 val result = matchedItem.extractSlow { data ->
+                    if (isCancelled()) throw CancellationException("Anulowano")
                     bos.write(data)
+                    onChunkWritten?.invoke(data.size.toLong())
                     data.size
                 }
                 result == ExtractOperationResult.OK
             }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (_: Exception) {
             false
         } finally {

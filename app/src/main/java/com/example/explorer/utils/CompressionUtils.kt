@@ -1,13 +1,13 @@
 package com.example.explorer.utils
 
+import kotlinx.coroutines.CancellationException
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.nio.charset.Charset
-import java.nio.charset.StandardCharsets
 import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
@@ -19,105 +19,109 @@ data class ArchiveEntryItem(
 
 object CompressionUtils {
 
-    private const val BUFFER_SIZE = 64 * 1024
-    fun isArchiveFile(fileName: String): Boolean {
-        val ext = fileName.substringAfterLast('.', "").lowercase()
-        return ext in setOf("zip", "rar", "7z", "tar", "gz")
-    }
+    private val ARCHIVE_EXTENSIONS = setOf("zip", "rar", "7z", "tar", "gz", "iso")
 
-    fun unzipFile(zipFile: File, destDir: File) {
-        unzipAll(zipFile, destDir)
+    fun isArchiveFile(fileName: String): Boolean {
+        val ext = fileName.trim().substringAfterLast('.', "").lowercase()
+        return ext in ARCHIVE_EXTENSIONS
     }
 
     fun zipFiles(sources: List<File>, destinationZip: File) {
-        destinationZip.parentFile?.mkdirs()
-        ZipOutputStream(BufferedOutputStream(FileOutputStream(destinationZip), BUFFER_SIZE)).use { zos ->
+        ZipOutputStream(BufferedOutputStream(FileOutputStream(destinationZip))).use { zos ->
             for (source in sources) {
                 if (source.exists()) {
-                    addFileToZip(source, source.name, zos)
+                    addFileToZip(zos, source, source.name)
                 }
             }
         }
     }
 
-    private fun addFileToZip(file: File, entryName: String, zos: ZipOutputStream) {
+    private fun addFileToZip(zos: ZipOutputStream, file: File, entryName: String) {
         if (file.isDirectory) {
-            val dirEntryName = if (entryName.endsWith("/")) entryName else "$entryName/"
-            zos.putNextEntry(ZipEntry(dirEntryName))
+            val dirName = if (entryName.endsWith("/")) entryName else "$entryName/"
+            zos.putNextEntry(ZipEntry(dirName))
             zos.closeEntry()
-
-            val children = file.listFiles() ?: emptyArray()
-            for (child in children) {
-                addFileToZip(child, "$dirEntryName${child.name}", zos)
+            file.listFiles()?.forEach { child ->
+                addFileToZip(zos, child, "$dirName${child.name}")
             }
         } else {
-            val entry = ZipEntry(entryName).apply {
-                time = file.lastModified()
-                size = file.length()
+            FileInputStream(file).use { fis ->
+                BufferedInputStream(fis).use { bis ->
+                    zos.putNextEntry(ZipEntry(entryName))
+                    bis.copyTo(zos, bufferSize = 32 * 1024)
+                    zos.closeEntry()
+                }
             }
-            zos.putNextEntry(entry)
-            BufferedInputStream(FileInputStream(file), BUFFER_SIZE).use { bis ->
-                bis.copyTo(zos, BUFFER_SIZE)
-            }
-            zos.closeEntry()
         }
     }
 
     fun listZipEntries(zipFile: File): List<ArchiveEntryItem> {
-        return try {
-            readZipEntriesWithCharset(zipFile, StandardCharsets.UTF_8)
-        } catch (e: IllegalArgumentException) {
-            readZipEntriesWithCharset(zipFile, Charset.forName("CP852"))
-        }
-    }
-
-    private fun readZipEntriesWithCharset(zipFile: File, charset: Charset): List<ArchiveEntryItem> {
-        val list = mutableListOf<ArchiveEntryItem>()
-        ZipInputStream(BufferedInputStream(FileInputStream(zipFile), BUFFER_SIZE), charset).use { zis ->
+        val entries = mutableListOf<ArchiveEntryItem>()
+        ZipInputStream(BufferedInputStream(FileInputStream(zipFile))).use { zis ->
             var entry = zis.nextEntry
             while (entry != null) {
-                list.add(
+                entries.add(
                     ArchiveEntryItem(
                         name = entry.name,
                         isDirectory = entry.isDirectory,
-                        size = entry.size.coerceAtLeast(0L)
+                        size = if (entry.size < 0) 0L else entry.size
                     )
                 )
                 zis.closeEntry()
                 entry = zis.nextEntry
             }
         }
-        return list
+        return entries
     }
+    fun unzipAll(
+        zipFile: File,
+        destinationDir: File,
+        isCancelled: () -> Boolean = { false },
+        onProgress: ((currentFile: String, bytesDone: Long, totalBytes: Long) -> Unit)? = null
+    ) {
+        if (!destinationDir.exists()) destinationDir.mkdirs()
+        val canonicalDestDir = destinationDir.canonicalPath + File.separator
 
-    fun unzipAll(zipFile: File, destDir: File) {
-        try {
-            unzipWithCharset(zipFile, destDir, StandardCharsets.UTF_8)
-        } catch (e: IllegalArgumentException) {
-            unzipWithCharset(zipFile, destDir, Charset.forName("CP852"))
+        val totalBytes = try {
+            ZipFile(zipFile).use { zf ->
+                zf.entries().asSequence().sumOf { if (it.isDirectory || it.size < 0) 0L else it.size }
+            }
+        } catch (_: Exception) {
+            zipFile.length()
         }
-    }
 
-    private fun unzipWithCharset(zipFile: File, destDir: File, charset: Charset) {
-        destDir.mkdirs()
-        val canonicalDestPath = destDir.canonicalPath + File.separator
+        var bytesDone = 0L
+        var lastReportedBytes = 0L
+        val buffer = ByteArray(32 * 1024)
 
-        ZipInputStream(BufferedInputStream(FileInputStream(zipFile), BUFFER_SIZE), charset).use { zis ->
+        ZipInputStream(BufferedInputStream(FileInputStream(zipFile))).use { zis ->
             var entry = zis.nextEntry
             while (entry != null) {
-                val outFile = File(destDir, entry.name)
-                // Zabezpieczenie przed atakiem Zip Slip
-                if (!outFile.canonicalPath.startsWith(canonicalDestPath)) {
-                    throw SecurityException("Wykryto niebezpieczną ścieżkę w archiwum: ${entry.name}")
+                if (isCancelled()) throw CancellationException("Anulowano rozpakowywanie")
+                val targetFile = File(destinationDir, entry.name)
+                if (!targetFile.canonicalPath.startsWith(canonicalDestDir)) {
+                    throw SecurityException("Niebezpieczny wpis w archiwum: ${entry.name}")
                 }
+                val displayName = entry.name.replace('\\', '/').substringAfterLast('/')
 
                 if (entry.isDirectory) {
-                    outFile.mkdirs()
+                    targetFile.mkdirs()
                 } else {
-                    outFile.parentFile?.mkdirs()
-                    BufferedOutputStream(FileOutputStream(outFile), BUFFER_SIZE).use { bos ->
-                        zis.copyTo(bos, BUFFER_SIZE)
+                    targetFile.parentFile?.mkdirs()
+                    onProgress?.invoke(displayName, bytesDone, totalBytes)
+                    BufferedOutputStream(FileOutputStream(targetFile)).use { bos ->
+                        var read: Int
+                        while (zis.read(buffer).also { read = it } != -1) {
+                            if (isCancelled()) throw CancellationException("Anulowano rozpakowywanie")
+                            bos.write(buffer, 0, read)
+                            bytesDone += read
+                            if (bytesDone - lastReportedBytes >= 65536L) {
+                                lastReportedBytes = bytesDone
+                                onProgress?.invoke(displayName, bytesDone, totalBytes)
+                            }
+                        }
                     }
+                    onProgress?.invoke(displayName, bytesDone, totalBytes)
                 }
                 zis.closeEntry()
                 entry = zis.nextEntry
@@ -125,31 +129,21 @@ object CompressionUtils {
         }
     }
 
-    fun extractSingleZipEntry(zipFile: File, targetEntryName: String, cacheDir: File): File? {
-        return try {
-            extractSingleWithCharset(zipFile, targetEntryName, cacheDir, StandardCharsets.UTF_8)
-        } catch (e: IllegalArgumentException) {
-            extractSingleWithCharset(zipFile, targetEntryName, cacheDir, Charset.forName("CP852"))
-        }
-    }
+    fun extractSingleZipEntry(zipFile: File, entryName: String, cacheDir: File): File? {
+        if (!cacheDir.exists()) cacheDir.mkdirs()
+        val normalizedTarget = entryName.replace('\\', '/').trim('/')
+        val safeFileName = File(normalizedTarget).name.ifEmpty { "preview_file" }
+        val outFile = File(cacheDir, safeFileName)
 
-    private fun extractSingleWithCharset(
-        zipFile: File,
-        targetEntryName: String,
-        cacheDir: File,
-        charset: Charset
-    ): File? {
-        cacheDir.mkdirs()
-        ZipInputStream(BufferedInputStream(FileInputStream(zipFile), BUFFER_SIZE), charset).use { zis ->
+        ZipInputStream(BufferedInputStream(FileInputStream(zipFile))).use { zis ->
             var entry = zis.nextEntry
             while (entry != null) {
-                if (!entry.isDirectory && entry.name == targetEntryName) {
-                    val safeName = File(entry.name).name
-                    val tempFile = File(cacheDir, safeName)
-                    BufferedOutputStream(FileOutputStream(tempFile), BUFFER_SIZE).use { bos ->
-                        zis.copyTo(bos, BUFFER_SIZE)
+                if (!entry.isDirectory && entry.name.replace('\\', '/').trim('/') == normalizedTarget) {
+                    BufferedOutputStream(FileOutputStream(outFile)).use { bos ->
+                        zis.copyTo(bos, bufferSize = 32 * 1024)
                     }
-                    return tempFile
+                    zis.closeEntry()
+                    return outFile
                 }
                 zis.closeEntry()
                 entry = zis.nextEntry

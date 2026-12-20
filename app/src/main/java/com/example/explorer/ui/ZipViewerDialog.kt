@@ -1,5 +1,6 @@
 package com.example.explorer.ui
 
+import android.os.Environment
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -18,10 +19,24 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.explorer.utils.ArchiveEntryItem
 import com.example.explorer.utils.CompressionUtils
 import com.example.explorer.utils.Rar5Helper
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+
+private data class ExtractionProgressState(
+    val currentFile: String = "",
+    val bytesDone: Long = 0L,
+    val totalBytes: Long = 0L
+) {
+    val fraction: Float
+        get() = if (totalBytes > 0L) (bytesDone.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
+    val percentInt: Int
+        get() = (fraction * 100f).toInt().coerceIn(0, 100)
+}
 
 @Composable
 fun ZipViewerDialog(
@@ -45,6 +60,8 @@ fun ZipViewerDialog(
     var isFullScreen by remember { mutableStateOf(false) }
     var isLoading by remember(currentArchive) { mutableStateOf(true) }
     var isExtracting by remember(currentArchive) { mutableStateOf(false) }
+    var extractProgress by remember { mutableStateOf<ExtractionProgressState?>(null) }
+    var extractionJob by remember { mutableStateOf<Job?>(null) }
     var errorMsg by remember(currentArchive) { mutableStateOf<String?>(null) }
 
     var innerPdfFile by remember { mutableStateOf<File?>(null) }
@@ -123,23 +140,22 @@ fun ZipViewerDialog(
                 }
             }
             isExtracting = false
-                                if (extracted != null && extracted.exists()) {
+            if (extracted != null && extracted.exists()) {
                 val cleanName = extracted.name.trim().lowercase()
                 val ext = cleanName.substringAfterLast('.', "")
                 when {
-                    ext in setOf("zip", "rar", "7z", "tar", "gz", "iso") -> {
-                        archiveStack.add(extracted)
-                    }
+                    ext in setOf("zip", "rar", "7z", "tar", "gz", "iso") -> archiveStack.add(extracted)
                     ext == "pdf" -> innerPdfFile = extracted
                     isImageFile(cleanName) -> innerImageFile = extracted
                     isTextFile(cleanName) || ext.isEmpty() -> innerTextFile = extracted
                     else -> openFileWith(context, extracted)
                 }
             } else {
-                Toast.makeText(context, "Nie udało się wypakować: ${entry.name}", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, "Nie udało się wypakować: ${entry.name}", Toast.LENGTH_SHORT).show()
             }
         }
     }
+
     var selectedEntryNames by remember(currentArchive, currentInnerDir) { mutableStateOf<Set<String>>(emptySet()) }
 
     Dialog(
@@ -149,7 +165,7 @@ fun ZipViewerDialog(
         Surface(
             shape = if (isFullScreen) MaterialTheme.shapes.extraSmall else MaterialTheme.shapes.extraLarge,
             tonalElevation = 6.dp,
-            modifier = if (isFullScreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth().heightIn(min = 320.dp, max = 560.dp)
+            modifier = if (isFullScreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth().heightIn(min = 340.dp, max = 580.dp)
         ) {
             Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
                 Row(
@@ -165,7 +181,7 @@ fun ZipViewerDialog(
                     IconButton(onClick = { isFullScreen = !isFullScreen }) {
                         FullScreenToggleIcon(isFullScreen = isFullScreen, tint = LocalContentColor.current)
                     }
-                    IconButton(onClick = { openInNewWindow(context, currentArchive); onDismiss() }) {
+                    IconButton(enabled = !isExtracting, onClick = { openInNewWindow(context, currentArchive); onDismiss() }) {
                         OpenNewWindowIcon(tint = LocalContentColor.current)
                     }
                 }
@@ -173,76 +189,120 @@ fun ZipViewerDialog(
                 Spacer(Modifier.height(8.dp))
                 HorizontalDivider()
 
+                // Widżet szczegółowego postępu rozpakowywania
+                extractProgress?.let { prog ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Wypakowywanie: ${prog.currentFile.ifEmpty { "..." }}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = if (prog.totalBytes > 0L) "${prog.percentInt}%" else "...",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            if (prog.totalBytes > 0L) {
+                                LinearProgressIndicator(
+                                    progress = { prog.fraction },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = "${formatFileSize(prog.bytesDone)} / ${formatFileSize(prog.totalBytes)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            } else {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            }
+                        }
+                    }
+                }
                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     when {
                         isLoading -> CircularProgressIndicator()
                         errorMsg != null -> Text(text = errorMsg!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                         visibleItems.isEmpty() && currentInnerDir.isEmpty() -> Text(text = "Archiwum jest puste", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         else -> {
-                            Column(modifier = Modifier.fillMaxSize()) {
-                                if (isExtracting) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                                LazyColumn(modifier = Modifier.fillMaxSize()) {
-                                    if (currentInnerDir.isNotEmpty() || archiveStack.size > 1) {
-                                        item(key = ".._parent") {
-                                            val backLabel = if (currentInnerDir.isNotEmpty()) ".. (Katalog nadrzędny)" else ".. (Wróć do ${archiveStack[archiveStack.lastIndex - 1].name})"
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth().clickable {
-                                                    if (currentInnerDir.isNotEmpty()) currentInnerDir = currentInnerDir.substringBeforeLast('/', "")
-                                                    else if (archiveStack.size > 1) archiveStack.removeAt(archiveStack.lastIndex)
-                                                }.padding(vertical = 10.dp, horizontal = 4.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                FolderVectorIcon(modifier = Modifier.size(32.dp))
-                                                Spacer(Modifier.width(12.dp))
-                                                Text(text = backLabel, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                                            }
-                                        }
-                                    }
-
-                                    items(visibleItems, key = { it.name }) { entry ->
-                                        val displayName = entry.name.substringAfterLast('/')
-                                        val isChecked = entry.name in selectedEntryNames
-
+                            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                                if (currentInnerDir.isNotEmpty() || archiveStack.size > 1) {
+                                    item(key = ".._parent") {
+                                        val backLabel = if (currentInnerDir.isNotEmpty()) ".. (Katalog nadrzędny)" else ".. (Wróć do ${archiveStack[archiveStack.lastIndex - 1].name})"
                                         Row(
                                             modifier = Modifier.fillMaxWidth().clickable(enabled = !isExtracting) {
-                                                if (selectedEntryNames.isNotEmpty() && !entry.isDirectory) {
-                                                    selectedEntryNames = if (isChecked) selectedEntryNames - entry.name else selectedEntryNames + entry.name
-                                                } else openInnerEntry(entry)
-                                            }.padding(vertical = 4.dp, horizontal = 4.dp),
+                                                if (currentInnerDir.isNotEmpty()) currentInnerDir = currentInnerDir.substringBeforeLast('/', "")
+                                                else if (archiveStack.size > 1) archiveStack.removeAt(archiveStack.lastIndex)
+                                            }.padding(vertical = 10.dp, horizontal = 4.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            if (entry.isDirectory) FolderVectorIcon(modifier = Modifier.size(32.dp))
-                                            else FileVectorIcon(fileName = displayName, modifier = Modifier.size(32.dp))
+                                            FolderVectorIcon(modifier = Modifier.size(32.dp))
                                             Spacer(Modifier.width(12.dp))
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(text = displayName, style = MaterialTheme.typography.bodyMedium, fontWeight = if (entry.isDirectory) FontWeight.Medium else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                if (!entry.isDirectory) Text(text = formatFileSize(entry.size), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            }
-                                            Checkbox(
-                                                checked = isChecked,
-                                                enabled = !isExtracting,
-                                                onCheckedChange = { checked ->
-                                                    selectedEntryNames = if (checked) selectedEntryNames + entry.name else selectedEntryNames - entry.name
-                                                }
-                                            )
+                                            Text(text = backLabel, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                         }
+                                    }
+                                }
+
+                                items(visibleItems, key = { it.name }) { entry ->
+                                    val displayName = entry.name.substringAfterLast('/')
+                                    val isChecked = entry.name in selectedEntryNames
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().clickable(enabled = !isExtracting) {
+                                            if (selectedEntryNames.isNotEmpty() && !entry.isDirectory) {
+                                                selectedEntryNames = if (isChecked) selectedEntryNames - entry.name else selectedEntryNames + entry.name
+                                            } else openInnerEntry(entry)
+                                        }.padding(vertical = 4.dp, horizontal = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (entry.isDirectory) FolderVectorIcon(modifier = Modifier.size(32.dp))
+                                        else FileVectorIcon(fileName = displayName, modifier = Modifier.size(32.dp))
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(text = displayName, style = MaterialTheme.typography.bodyMedium, fontWeight = if (entry.isDirectory) FontWeight.Medium else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            if (!entry.isDirectory) Text(text = formatFileSize(entry.size), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        Checkbox(
+                                            checked = isChecked,
+                                            enabled = !isExtracting,
+                                            onCheckedChange = { checked ->
+                                                selectedEntryNames = if (checked) selectedEntryNames + entry.name else selectedEntryNames - entry.name
+                                            }
+                                        )
                                     }
                                 }
                             }
                         }
                     }
                 }
+
                 HorizontalDivider()
                 Spacer(Modifier.height(8.dp))
-
                 var showExtractDestDialog by remember { mutableStateOf(false) }
 
                 fun startExtractionTo(destFolder: File) {
                     val hasSelection = selectedEntryNames.isNotEmpty()
                     val selectionSnapshot = selectedEntryNames.toSet()
                     isExtracting = true
+                    extractProgress = ExtractionProgressState(currentFile = "Przygotowanie...", bytesDone = 0L, totalBytes = 0L)
 
-                    scope.launch {
+                    extractionJob = scope.launch {
                         val result = withContext(Dispatchers.IO) {
                             try {
                                 destFolder.mkdirs()
@@ -250,7 +310,13 @@ fun ZipViewerDialog(
 
                                 if (!hasSelection) {
                                     if (isSevenZipSupported) {
-                                        Rar5Helper.extractAll(currentArchive) { rawEntryPath ->
+                                        Rar5Helper.extractAll(
+                                            archiveFile = currentArchive,
+                                            isCancelled = { !isActive },
+                                            onProgress = { fname, done, total ->
+                                                extractProgress = ExtractionProgressState(fname, done, total)
+                                            }
+                                        ) { rawEntryPath ->
                                             val clean = rawEntryPath.replace('\\', '/').trimStart('/')
                                             val target = File(destFolder, clean)
                                             if (!target.canonicalPath.startsWith(canonicalDest)) {
@@ -259,7 +325,14 @@ fun ZipViewerDialog(
                                             target
                                         }
                                     } else {
-                                        CompressionUtils.unzipAll(currentArchive, destFolder)
+                                        CompressionUtils.unzipAll(
+                                            zipFile = currentArchive,
+                                            destinationDir = destFolder,
+                                            isCancelled = { !isActive },
+                                            onProgress = { fname, done, total ->
+                                                extractProgress = ExtractionProgressState(fname, done, total)
+                                            }
+                                        )
                                     }
                                 } else {
                                     val matchingFiles = allEntries.filter { item ->
@@ -267,33 +340,61 @@ fun ZipViewerDialog(
                                             item.name == sel || item.name.startsWith("$sel/")
                                         }
                                     }
+                                    val totalSelBytes = matchingFiles.sumOf { it.size }
+                                    var doneSelBytes = 0L
+
                                     for (item in matchingFiles) {
+                                        if (!isActive) throw CancellationException("Anulowano")
+                                        val shortName = item.name.substringAfterLast('/')
+                                        extractProgress = ExtractionProgressState(shortName, doneSelBytes, totalSelBytes)
+
                                         val target = File(destFolder, item.name)
                                         if (!target.canonicalPath.startsWith(canonicalDest)) {
                                             throw SecurityException("Niebezpieczna ścieżka: ${item.name}")
                                         }
                                         target.parentFile?.mkdirs()
+
                                         if (isSevenZipSupported) {
-                                            Rar5Helper.extractSingle(currentArchive, item.name, target)
+                                            Rar5Helper.extractSingle(
+                                                archiveFile = currentArchive,
+                                                targetEntryPath = item.name,
+                                                outputFile = target,
+                                                isCancelled = { !isActive },
+                                                onChunkWritten = { added ->
+                                                    doneSelBytes += added
+                                                    extractProgress = ExtractionProgressState(shortName, doneSelBytes, totalSelBytes)
+                                                }
+                                            )
                                         } else {
                                             val subCache = File(previewCacheDir, "extract_tmp")
                                             CompressionUtils.extractSingleZipEntry(currentArchive, item.name, subCache)
                                                 ?.copyTo(target, overwrite = true)
+                                            doneSelBytes += item.size
+                                            extractProgress = ExtractionProgressState(shortName, doneSelBytes, totalSelBytes)
                                         }
                                     }
                                 }
                                 Result.success(Unit)
+                            } catch (ce: CancellationException) {
+                                Result.failure(ce)
                             } catch (e: Exception) {
                                 Result.failure(e)
                             }
                         }
                         isExtracting = false
+                        extractProgress = null
+                        extractionJob = null
+
                         result.onSuccess {
                             Toast.makeText(context, "Wypakowano do: ${destFolder.name}", Toast.LENGTH_SHORT).show()
                             onExtracted()
                             onDismiss()
                         }.onFailure { err ->
-                            Toast.makeText(context, "Błąd: ${err.message}", Toast.LENGTH_LONG).show()
+                            if (err is CancellationException) {
+                                Toast.makeText(context, "Rozpakowywanie anulowane", Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(context, "Błąd: ${err.message}", Toast.LENGTH_LONG).show()
+                            }
                         }
                     }
                 }
@@ -311,11 +412,17 @@ fun ZipViewerDialog(
                         onClick = { showExtractDestDialog = true }
                     ) { Text(extractLabel) }
 
-                    TextButton(enabled = !isExtracting, onClick = onDismiss) { Text("Zamknij") }
+                    if (isExtracting) {
+                        TextButton(onClick = { extractionJob?.cancel() }) {
+                            Text("Anuluj", color = MaterialTheme.colorScheme.error)
+                        }
+                    } else {
+                        TextButton(onClick = onDismiss) { Text("Zamknij") }
+                    }
                 }
 
                 if (showExtractDestDialog) {
-                    val defaultDir = file.parentFile ?: android.os.Environment.getExternalStorageDirectory()
+                    val defaultDir = file.parentFile ?: Environment.getExternalStorageDirectory()
                     ExtractDestinationDialog(
                         initialDir = defaultDir,
                         onDismiss = { showExtractDestDialog = false },
