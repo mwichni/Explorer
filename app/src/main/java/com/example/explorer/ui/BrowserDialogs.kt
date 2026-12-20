@@ -23,6 +23,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import androidx.compose.foundation.clickable
 
 @Composable
 fun CreateNewDialog(
@@ -555,7 +556,7 @@ fun ExtractDestinationDialog(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .androidx.compose.foundation.clickable {
+                                    .clickable {
                                         currentDir.parentFile?.let { currentDir = it }
                                     }
                                     .padding(vertical = 10.dp, horizontal = 4.dp),
@@ -573,7 +574,7 @@ fun ExtractDestinationDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .androidx.compose.foundation.clickable { currentDir = folder }
+                                .clickable { currentDir = folder }
                                 .padding(vertical = 8.dp, horizontal = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
