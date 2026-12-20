@@ -1,152 +1,152 @@
 package com.example.explorer.utils
 
-import net.sf.sevenzipjbinding.ExtractAskMode
-import net.sf.sevenzipjbinding.ExtractOperationResult
-import net.sf.sevenzipjbinding.IArchiveExtractCallback
-import net.sf.sevenzipjbinding.IInArchive
-import net.sf.sevenzipjbinding.ISequentialOutStream
-import net.sf.sevenzipjbinding.PropID
-import net.sf.sevenzipjbinding.SevenZip
-import net.sf.sevenzipjbinding.impl.RandomAccessFileInStream
+import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.io.RandomAccessFile
+import java.nio.charset.Charset
+import java.nio.charset.StandardCharsets
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 
-object Rar5Helper {
+data class ArchiveEntryItem(
+    val name: String,
+    val isDirectory: Boolean,
+    val size: Long
+)
 
-    fun listEntries(
-        archiveFile: File,
-        addFn: (rawName: String, isDir: Boolean, size: Long, compressed: Long) -> Unit
-    ) {
-        RandomAccessFile(archiveFile, "r").use { raf ->
-            SevenZip.openInArchive(null, RandomAccessFileInStream(raf)).use { inArchive ->
-                val count = inArchive.numberOfItems
-                for (i in 0 until count) {
-                    val path = inArchive.getStringProperty(i, PropID.PATH).orEmpty()
-                    if (path.isBlank()) continue
-                    val isDir = (inArchive.getProperty(i, PropID.IS_FOLDER) as? Boolean) ?: false
-                    val size = (inArchive.getProperty(i, PropID.SIZE) as? Long) ?: 0L
-                    val packed = (inArchive.getProperty(i, PropID.PACKED_SIZE) as? Long) ?: size
-                    addFn(path, isDir, size, packed)
+object CompressionUtils {
+
+    private const val BUFFER_SIZE = 64 * 1024
+
+    fun zipFiles(sources: List<File>, destinationZip: File) {
+        destinationZip.parentFile?.mkdirs()
+        ZipOutputStream(BufferedOutputStream(FileOutputStream(destinationZip), BUFFER_SIZE)).use { zos ->
+            for (source in sources) {
+                if (source.exists()) {
+                    addFileToZip(source, source.name, zos)
                 }
             }
         }
     }
 
-    fun extractAll(archiveFile: File, safeTarget: (String) -> File) {
-        RandomAccessFile(archiveFile, "r").use { raf ->
-            SevenZip.openInArchive(null, RandomAccessFileInStream(raf)).use { inArchive ->
-                val indices = IntArray(inArchive.numberOfItems) { it }
-                inArchive.extract(indices, false, MultiExtractCallback(inArchive, safeTarget))
+    private fun addFileToZip(file: File, entryName: String, zos: ZipOutputStream) {
+        if (file.isDirectory) {
+            val dirEntryName = if (entryName.endsWith("/")) entryName else "$entryName/"
+            zos.putNextEntry(ZipEntry(dirEntryName))
+            zos.closeEntry()
+
+            val children = file.listFiles() ?: emptyArray()
+            for (child in children) {
+                addFileToZip(child, "$dirEntryName${child.name}", zos)
             }
+        } else {
+            val entry = ZipEntry(entryName).apply {
+                time = file.lastModified()
+                size = file.length()
+            }
+            zos.putNextEntry(entry)
+            BufferedInputStream(FileInputStream(file), BUFFER_SIZE).use { bis ->
+                bis.copyTo(zos, BUFFER_SIZE)
+            }
+            zos.closeEntry()
         }
     }
 
-    fun extractSingle(archiveFile: File, entryFullPath: String, outFile: File): Boolean {
-        RandomAccessFile(archiveFile, "r").use { raf ->
-            SevenZip.openInArchive(null, RandomAccessFileInStream(raf)).use { inArchive ->
-                val count = inArchive.numberOfItems
-                for (i in 0 until count) {
-                    val rawPath = inArchive.getStringProperty(i, PropID.PATH).orEmpty()
-                    val normalized = rawPath.replace('\\', '/').trim('/')
-                    val isDir = (inArchive.getProperty(i, PropID.IS_FOLDER) as? Boolean) ?: false
-                    if (!isDir && normalized == entryFullPath) {
-                        inArchive.extract(
-                            intArrayOf(i),
-                            false,
-                            SingleFileExtractCallback(outFile)
-                        )
-                        return outFile.exists()
+    fun listZipEntries(zipFile: File): List<ArchiveEntryItem> {
+        return try {
+            readZipEntriesWithCharset(zipFile, StandardCharsets.UTF_8)
+        } catch (e: IllegalArgumentException) {
+            readZipEntriesWithCharset(zipFile, Charset.forName("CP852"))
+        }
+    }
+
+    private fun readZipEntriesWithCharset(zipFile: File, charset: Charset): List<ArchiveEntryItem> {
+        val list = mutableListOf<ArchiveEntryItem>()
+        ZipInputStream(BufferedInputStream(FileInputStream(zipFile), BUFFER_SIZE), charset).use { zis ->
+            var entry = zis.nextEntry
+            while (entry != null) {
+                list.add(
+                    ArchiveEntryItem(
+                        name = entry.name,
+                        isDirectory = entry.isDirectory,
+                        size = entry.size.coerceAtLeast(0L)
+                    )
+                )
+                zis.closeEntry()
+                entry = zis.nextEntry
+            }
+        }
+        return list
+    }
+
+    fun unzipAll(zipFile: File, destDir: File) {
+        try {
+            unzipWithCharset(zipFile, destDir, StandardCharsets.UTF_8)
+        } catch (e: IllegalArgumentException) {
+            unzipWithCharset(zipFile, destDir, Charset.forName("CP852"))
+        }
+    }
+
+    private fun unzipWithCharset(zipFile: File, destDir: File, charset: Charset) {
+        destDir.mkdirs()
+        val canonicalDestPath = destDir.canonicalPath + File.separator
+
+        ZipInputStream(BufferedInputStream(FileInputStream(zipFile), BUFFER_SIZE), charset).use { zis ->
+            var entry = zis.nextEntry
+            while (entry != null) {
+                val outFile = File(destDir, entry.name)
+                // Zabezpieczenie przed atakiem Zip Slip
+                if (!outFile.canonicalPath.startsWith(canonicalDestPath)) {
+                    throw SecurityException("Wykryto niebezpieczną ścieżkę w archiwum: ${entry.name}")
+                }
+
+                if (entry.isDirectory) {
+                    outFile.mkdirs()
+                } else {
+                    outFile.parentFile?.mkdirs()
+                    BufferedOutputStream(FileOutputStream(outFile), BUFFER_SIZE).use { bos ->
+                        zis.copyTo(bos, BUFFER_SIZE)
                     }
                 }
-            }
-        }
-        return false
-    }
-
-    private class MultiExtractCallback(
-        private val inArchive: IInArchive,
-        private val safeTarget: (String) -> File
-    ) : IArchiveExtractCallback {
-
-        private var currentStream: BufferedOutputStream? = null
-
-        override fun getStream(index: Int, extractAskMode: ExtractAskMode): ISequentialOutStream? {
-            closeCurrent()
-            if (extractAskMode != ExtractAskMode.EXTRACT) return null
-            val path = inArchive.getStringProperty(index, PropID.PATH).orEmpty()
-            if (path.isBlank()) return null
-            val isDir = (inArchive.getProperty(index, PropID.IS_FOLDER) as? Boolean) ?: false
-            val target = safeTarget(path)
-            if (isDir) {
-                target.mkdirs()
-                return null
-            }
-            target.parentFile?.mkdirs()
-            val bos = BufferedOutputStream(FileOutputStream(target))
-            currentStream = bos
-            return ISequentialOutStream { data ->
-                bos.write(data)
-                data.size
-            }
-        }
-
-        override fun prepareOperation(extractAskMode: ExtractAskMode) {}
-
-        override fun setOperationResult(extractOperationResult: ExtractOperationResult) {
-            closeCurrent()
-        }
-
-        override fun setTotal(total: Long) {}
-        override fun setCompleted(completeValue: Long) {}
-
-        private fun closeCurrent() {
-            try {
-                currentStream?.flush()
-                currentStream?.close()
-            } catch (_: Exception) {
-            } finally {
-                currentStream = null
+                zis.closeEntry()
+                entry = zis.nextEntry
             }
         }
     }
 
-    private class SingleFileExtractCallback(
-        private val outFile: File
-    ) : IArchiveExtractCallback {
+    fun extractSingleZipEntry(zipFile: File, targetEntryName: String, cacheDir: File): File? {
+        return try {
+            extractSingleWithCharset(zipFile, targetEntryName, cacheDir, StandardCharsets.UTF_8)
+        } catch (e: IllegalArgumentException) {
+            extractSingleWithCharset(zipFile, targetEntryName, cacheDir, Charset.forName("CP852"))
+        }
+    }
 
-        private var currentStream: BufferedOutputStream? = null
-
-        override fun getStream(index: Int, extractAskMode: ExtractAskMode): ISequentialOutStream? {
-            closeCurrent()
-            if (extractAskMode != ExtractAskMode.EXTRACT) return null
-            outFile.parentFile?.mkdirs()
-            val bos = BufferedOutputStream(FileOutputStream(outFile))
-            currentStream = bos
-            return ISequentialOutStream { data ->
-                bos.write(data)
-                data.size
+    private fun extractSingleWithCharset(
+        zipFile: File,
+        targetEntryName: String,
+        cacheDir: File,
+        charset: Charset
+    ): File? {
+        cacheDir.mkdirs()
+        ZipInputStream(BufferedInputStream(FileInputStream(zipFile), BUFFER_SIZE), charset).use { zis ->
+            var entry = zis.nextEntry
+            while (entry != null) {
+                if (!entry.isDirectory && entry.name == targetEntryName) {
+                    val safeName = File(entry.name).name
+                    val tempFile = File(cacheDir, safeName)
+                    BufferedOutputStream(FileOutputStream(tempFile), BUFFER_SIZE).use { bos ->
+                        zis.copyTo(bos, BUFFER_SIZE)
+                    }
+                    return tempFile
+                }
+                zis.closeEntry()
+                entry = zis.nextEntry
             }
         }
-
-        override fun prepareOperation(extractAskMode: ExtractAskMode) {}
-
-        override fun setOperationResult(extractOperationResult: ExtractOperationResult) {
-            closeCurrent()
-        }
-
-        override fun setTotal(total: Long) {}
-        override fun setCompleted(completeValue: Long) {}
-
-        private fun closeCurrent() {
-            try {
-                currentStream?.flush()
-                currentStream?.close()
-            } catch (_: Exception) {
-            } finally {
-                currentStream = null
-            }
-        }
+        return null
     }
 }

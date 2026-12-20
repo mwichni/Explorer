@@ -1,30 +1,21 @@
 package com.example.explorer.ui
 
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import com.example.explorer.utils.ArchiveEntryItem
 import com.example.explorer.utils.CompressionUtils
-import com.example.explorer.utils.ZipEntryInfo
+import com.example.explorer.utils.Rar5Helper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -34,190 +25,169 @@ import java.io.File
 fun ZipViewerDialog(
     file: File,
     onDismiss: () -> Unit,
-    onExtracted: () -> Unit
+    onExtracted: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var allEntries by remember(file.absolutePath) { mutableStateOf<List<ZipEntryInfo>>(emptyList()) }
+    val isRar = remember(file) { file.extension.equals("rar", ignoreCase = true) }
+    val previewCacheDir = remember { File(context.cacheDir, "archive_preview") }
+
+    var entries by remember { mutableStateOf<List<ArchiveEntryItem>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var isExtracting by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
-    var currentSubPath by rememberSaveable(file.absolutePath) { mutableStateOf("") }
-    var isFullScreen by rememberSaveable { mutableStateOf(true) }
 
-    LaunchedEffect(file.absolutePath) {
+    // Stany podglądu pojedynczego pliku ze środka archiwum
+    var innerPdfFile by remember { mutableStateOf<File?>(null) }
+    var innerImageFile by remember { mutableStateOf<File?>(null) }
+    var innerTextFile by remember { mutableStateOf<File?>(null) }
+
+    // Czyszczenie plików tymczasowych przy zamknięciu okna
+    DisposableEffect(Unit) {
+        onDispose {
+            try {
+                previewCacheDir.deleteRecursively()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    LaunchedEffect(file) {
         isLoading = true
         errorMsg = null
-        try {
-            allEntries = withContext(Dispatchers.IO) {
-                CompressionUtils.listZipEntries(file)
-            }
-        } catch (e: Exception) {
-            errorMsg = "Nie można odczytać archiwum: ${e.localizedMessage}"
-        } finally {
-            isLoading = false
-        }
-    }
-
-    val visibleEntries = remember(allEntries, currentSubPath) {
-        allEntries.filter { entry ->
-            val parent = if (entry.fullPath.contains('/')) {
-                entry.fullPath.substringBeforeLast('/')
+        withContext(Dispatchers.IO) {
+            if (isRar) {
+                Rar5Helper.listRarEntries(file)
+                    .onSuccess { list ->
+                        entries = list.sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() }))
+                    }
+                    .onFailure { err ->
+                        errorMsg = err.message ?: "Błąd odczytu archiwum RAR"
+                    }
             } else {
-                ""
+                try {
+                    val list = CompressionUtils.listZipEntries(file)
+                    entries = list.sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() }))
+                } catch (e: Exception) {
+                    errorMsg = "Nie można odczytać archiwum: ${e.localizedMessage}"
+                }
             }
-            parent == currentSubPath
-        }.sortedWith(compareBy<ZipEntryInfo> { !it.isDirectory }.thenBy { it.name.lowercase() })
+        }
+        isLoading = false
     }
 
-    BackHandler(enabled = currentSubPath.isNotEmpty()) {
-        currentSubPath = if (currentSubPath.contains('/')) {
-            currentSubPath.substringBeforeLast('/')
-        } else {
-            ""
+    fun openInnerEntry(entry: ArchiveEntryItem) {
+        if (entry.isDirectory || isExtracting) return
+        isExtracting = true
+        scope.launch {
+            val extracted = withContext(Dispatchers.IO) {
+                if (isRar) {
+                    Rar5Helper.extractSingleRarEntry(file, entry.name, previewCacheDir)
+                } else {
+                    CompressionUtils.extractSingleZipEntry(file, entry.name, previewCacheDir)
+                }
+            }
+            isExtracting = false
+            if (extracted != null && extracted.exists()) {
+                val ext = extracted.extension.lowercase()
+                when {
+                    ext == "pdf" -> innerPdfFile = extracted
+                    isImageFile(extracted.name) -> innerImageFile = extracted
+                    isTextFile(extracted.name) || ext.isEmpty() -> innerTextFile = extracted
+                    else -> openFileWith(context, extracted)
+                }
+            } else {
+                Toast.makeText(context, "Nie udało się otworzyć pliku z archiwum", Toast.LENGTH_SHORT).show()
+            }
         }
     }
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(
-            modifier = if (isFullScreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth(0.92f).fillMaxHeight(0.80f),
-            shape = if (isFullScreen) RectangleShape else RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh
-        ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(
-                        onClick = {
-                            if (currentSubPath.isNotEmpty()) {
-                                currentSubPath = if (currentSubPath.contains('/')) {
-                                    currentSubPath.substringBeforeLast('/')
-                                } else {
-                                    ""
-                                }
-                            } else {
-                                onDismiss()
-                            }
-                        }
-                    ) {
-                        Icon(
-                            imageVector = if (currentSubPath.isNotEmpty()) Icons.Default.ArrowBack else Icons.Default.Close,
-                            contentDescription = "Wstecz"
-                        )
-                    }
-
-                    Column(modifier = Modifier.weight(1f)) {
+    AlertDialog(
+        onDismissRequest = { if (!isExtracting) onDismiss() },
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = file.name,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (!isLoading && errorMsg == null) {
                         Text(
-                            text = file.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            text = "${entries.size} elementów (kliknij plik, aby podejrzeć)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Text(
-                            text = if (currentSubPath.isEmpty()) "/" else "/$currentSubPath",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    IconButton(onClick = { isFullScreen = !isFullScreen }) {
-                        FullScreenToggleIcon(isFullScreen = isFullScreen, tint = MaterialTheme.colorScheme.onSurface)
-                    }
-                    IconButton(onClick = { openInNewWindow(context, file) }) {
-                        OpenNewWindowIcon(tint = MaterialTheme.colorScheme.onSurface)
-                    }
-                    IconButton(onClick = { openFileWith(context, file) }) {
-                        Icon(Icons.Default.Share, contentDescription = "Otwórz za pomocą")
                     }
                 }
-
-                if (isExtracting) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                IconButton(onClick = { openInNewWindow(context, file); onDismiss() }) {
+                    OpenNewWindowIcon(tint = LocalContentColor.current)
                 }
-
-                HorizontalDivider()
-                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    when {
-                        isLoading -> {
-                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                CircularProgressIndicator()
+            }
+        },
+        text = {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 180.dp, max = 380.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                when {
+                    isLoading -> CircularProgressIndicator()
+                    errorMsg != null -> {
+                        Text(
+                            text = errorMsg!!,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                    entries.isEmpty() -> {
+                        Text(
+                            text = "Archiwum jest puste",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    else -> {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            if (isExtracting) {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                             }
-                        }
-                        errorMsg != null -> {
-                            Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                                Text(text = errorMsg!!, color = MaterialTheme.colorScheme.error)
-                            }
-                        }
-                        visibleEntries.isEmpty() -> {
-                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text("Pusty folder w archiwum")
-                            }
-                        }
-                        else -> {
                             LazyColumn(modifier = Modifier.fillMaxSize()) {
-                                items(visibleEntries) { entry ->
+                                items(entries, key = { it.name }) { entry ->
+                                    val displayName = entry.name.trimEnd('/').substringAfterLast('/')
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clickable {
-                                                if (entry.isDirectory) {
-                                                    currentSubPath = entry.fullPath
-                                                } else {
-                                                    scope.launch {
-                                                        isExtracting = true
-                                                        try {
-                                                            val targetDir = File(file.parentFile, file.nameWithoutExtension)
-                                                            val extracted = withContext(Dispatchers.IO) {
-                                                                CompressionUtils.extractSingleEntry(file, entry.fullPath, targetDir)
-                                                            }
-                                                            Toast.makeText(
-                                                                context,
-                                                                "Wypakowano: ${extracted.name} do ${targetDir.name}/",
-                                                                Toast.LENGTH_LONG
-                                                            ).show()
-                                                            onExtracted()
-                                                        } catch (e: Exception) {
-                                                            Toast.makeText(
-                                                                context,
-                                                                "Błąd wypakowania: ${e.localizedMessage}",
-                                                                Toast.LENGTH_LONG
-                                                            ).show()
-                                                        } finally {
-                                                            isExtracting = false
-                                                        }
-                                                    }
-                                                }
+                                            .clickable(enabled = !entry.isDirectory && !isExtracting) {
+                                                openInnerEntry(entry)
                                             }
-                                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                                            .padding(vertical = 8.dp, horizontal = 4.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         if (entry.isDirectory) {
-                                            FolderVectorIcon(modifier = Modifier.size(36.dp))
+                                            FolderVectorIcon(modifier = Modifier.size(30.dp))
                                         } else {
-                                            FileVectorIcon(fileName = entry.name, modifier = Modifier.size(36.dp))
+                                            FileVectorIcon(fileName = displayName, modifier = Modifier.size(30.dp))
                                         }
-                                        Spacer(modifier = Modifier.width(14.dp))
+                                        Spacer(Modifier.width(12.dp))
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = entry.name,
-                                                style = MaterialTheme.typography.bodyLarge,
-                                                maxLines = 1,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = if (entry.isDirectory) FontWeight.Medium else FontWeight.Normal,
+                                                maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis
                                             )
-                                            Text(
-                                                text = if (entry.isDirectory) "Folder" else formatFileSize(entry.size),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
+                                            if (!entry.isDirectory) {
+                                                Text(
+                                                    text = formatFileSize(entry.size),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -225,52 +195,64 @@ fun ZipViewerDialog(
                         }
                     }
                 }
-
-                HorizontalDivider()
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TextButton(onClick = onDismiss) {
-                        Text("Zamknij")
-                    }
-                    Button(
-                        enabled = !isExtracting && !isLoading,
-                        onClick = {
-                            scope.launch {
-                                isExtracting = true
-                                try {
-                                    val targetDir = File(file.parentFile, file.nameWithoutExtension)
-                                    withContext(Dispatchers.IO) {
-                                        CompressionUtils.unzipFile(file, targetDir)
+            }
+        },
+        confirmButton = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(
+                    enabled = !isLoading && !isExtracting && errorMsg == null && entries.isNotEmpty(),
+                    onClick = {
+                        isExtracting = true
+                        val destFolder = File(file.parentFile, file.nameWithoutExtension)
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                if (isRar) {
+                                    Rar5Helper.extractAllRar(file, destFolder)
+                                } else {
+                                    try {
+                                        CompressionUtils.unzipAll(file, destFolder)
+                                        Result.success(Unit)
+                                    } catch (e: Exception) {
+                                        Result.failure(e)
                                     }
-                                    Toast.makeText(
-                                        context,
-                                        "Wypakowano wszystko do: ${targetDir.name}/",
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                    onExtracted()
-                                    onDismiss()
-                                } catch (e: Exception) {
-                                    Toast.makeText(
-                                        context,
-                                        "Błąd rozpakowywania: ${e.localizedMessage}",
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                } finally {
-                                    isExtracting = false
                                 }
                             }
+                            isExtracting = false
+                            result.onSuccess {
+                                Toast.makeText(context, "Wypakowano do: ${destFolder.name}", Toast.LENGTH_SHORT).show()
+                                onExtracted()
+                                onDismiss()
+                            }.onFailure { err ->
+                                Toast.makeText(context, "Błąd: ${err.message}", Toast.LENGTH_LONG).show()
+                            }
                         }
-                    ) {
-                        Text("Wypakuj wszystko")
                     }
+                ) {
+                    Text("Wypakuj wszystko")
+                }
+
+                TextButton(
+                    enabled = !isExtracting,
+                    onClick = onDismiss
+                ) {
+                    Text("Zamknij")
                 }
             }
         }
+    )
+
+    // Wewnętrzne okna podglądu otwierane po kliknięciu pliku w archiwum
+    innerPdfFile?.let { pdf ->
+        PdfViewerDialog(file = pdf, onDismiss = { innerPdfFile = null })
+    }
+    innerImageFile?.let { img ->
+        ImageViewerDialog(initialFile = img, onDismiss = { innerImageFile = null })
+    }
+    innerTextFile?.let { txt ->
+        TextEditorDialog(file = txt, onDismiss = { innerTextFile = null })
     }
 }
