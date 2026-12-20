@@ -59,11 +59,9 @@ dependencies {
     implementation("androidx.media3:media3-ui:1.3.1")
     // Klient FTP / FTPS
     implementation("commons-net:commons-net:3.11.1")
-    // Obsługa 7z, TAR, GZ, ISO oraz RAR
+        // Obsługa 7z, TAR, GZ, ISO oraz RAR
     implementation("org.apache.commons:commons-compress:1.26.2")
     implementation("org.tukaani:xz:1.9")
     implementation("com.github.junrar:junrar:7.5.5")
-    // Natywna obsługa RAR5 (7-Zip-JBinding dla Androida)
-    implementation("com.github.omicronapps:7-Zip-JBinding-4Android:Release-16.02-2.02")
-
+    implementation("org.videolan.android:libvlc-all:3.6.0")
 }

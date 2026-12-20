@@ -68,6 +68,7 @@ fun MainBrowserScreen(
     var imageFilePathToView by rememberSaveable { mutableStateOf<String?>(null) }
     var archiveFilePathToView by rememberSaveable { mutableStateOf<String?>(null) }
     var refreshTrigger by remember { mutableIntStateOf(0) }
+    var videoFilePathToPlay by rememberSaveable { mutableStateOf<String?>(null) }
 
     val savedTabEntries = rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
     val openDocTabs = remember {
@@ -104,6 +105,7 @@ fun MainBrowserScreen(
             CompressionUtils.isArchiveFile(file.name.trim()) -> archiveFilePathToView = file.absolutePath
             isImageFile(file.name) -> imageFilePathToView = file.absolutePath
             isTextFile(file.name) || ext.isEmpty() -> openDocumentInTab(file, isPdf = false)
+            isVideoFile(file.name) -> videoFilePathToPlay = file.absolutePath
             else -> onOpenFile(file)
         }
     }
@@ -589,5 +591,20 @@ fun MainBrowserScreen(
                 onExtracted = { refreshTrigger++ }
             )
         }
+        videoFilePathToPlay?.let { path ->
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = { videoFilePathToPlay = null },
+        properties = androidx.compose.ui.window.DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        VideoPlayerScreen(
+            fileUri = Uri.fromFile(File(path)),
+            onDismiss = { videoFilePathToPlay = null }
+            )
+        }
+    }
+
     }
 }

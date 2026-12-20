@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.webkit.MimeTypeMap
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,9 +26,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
-import androidx.media3.common.MediaItem
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.PlayerView
+import kotlinx.coroutines.delay
+import org.videolan.libvlc.LibVLC
+import org.videolan.libvlc.Media
+import org.videolan.libvlc.MediaPlayer
+import org.videolan.libvlc.util.VLCVideoLayout
 import java.io.File
 import java.util.Locale
 
@@ -60,10 +63,12 @@ fun isImageFile(name: String): Boolean =
     setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic").contains(name.substringAfterLast('.', "").lowercase())
 
 fun isVideoFile(name: String): Boolean =
-    setOf("mp4", "mkv", "mov", "webm").contains(name.substringAfterLast('.', "").lowercase())
+    setOf("mp4", "mkv", "mov", "webm", "wmv", "asf", "avi", "flv", "vob", "ts", "3gp")
+        .contains(name.substringAfterLast('.', "").lowercase())
 
 fun isAudioFile(name: String): Boolean =
-    setOf("mp3", "wav", "m4a", "aac", "ogg").contains(name.substringAfterLast('.', "").lowercase())
+    setOf("mp3", "wav", "m4a", "aac", "ogg", "wma", "flac")
+        .contains(name.substringAfterLast('.', "").lowercase())
 
 fun isMediaFile(name: String): Boolean = isVideoFile(name) || isAudioFile(name)
 
@@ -78,22 +83,153 @@ fun formatFileSize(size: Long): String {
     val digitGroups = (Math.log10(size.toDouble()) / Math.log10(1024.0)).toInt()
     return String.format(Locale.US, "%.2f %s", size / Math.pow(1024.0, digitGroups.toDouble()), units[digitGroups])
 }
-
 @Composable
 fun VideoPlayerScreen(fileUri: Uri, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val mediaItem = remember(fileUri) { MediaItem.fromUri(if (fileUri.scheme == "file") Uri.parse(fileUri.path) else fileUri) }
-    val exoPlayer = remember { ExoPlayer.Builder(context).build().apply { setMediaItem(mediaItem); prepare(); playWhenReady = true } }
+    val filePath = remember(fileUri) { fileUri.path ?: fileUri.toString() }
 
-    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        AndroidView(factory = { ctx -> PlayerView(ctx).apply { player = exoPlayer; useController = true } }, modifier = Modifier.fillMaxSize())
-        IconButton(onClick = { onDismiss() }, modifier = Modifier.padding(16.dp).align(Alignment.TopStart).background(Color.Black.copy(alpha = 0.4f), shape = CircleShape)) {
-            Icon(imageVector = Icons.Default.ArrowBack, contentDescription = "Zamknij", tint = Color.White)
+    val libVlc = remember {
+        LibVLC(context, arrayListOf("--no-drop-late-frames", "--no-skip-frames"))
+    }
+    val mediaPlayer = remember { MediaPlayer(libVlc) }
+
+    var isPlaying by remember { mutableStateOf(true) }
+    var currentTimeMs by remember { mutableLongStateOf(0L) }
+    var totalTimeMs by remember { mutableLongStateOf(0L) }
+    var isSeeking by remember { mutableStateOf(false) }
+
+    LaunchedEffect(filePath) {
+        val media = Media(libVlc, filePath)
+        media.setHWDecoderEnabled(true, false)
+        mediaPlayer.media = media
+        media.release()
+        mediaPlayer.play()
+    }
+
+    LaunchedEffect(mediaPlayer) {
+        while (true) {
+            delay(300)
+            if (!isSeeking) {
+                isPlaying = mediaPlayer.isPlaying
+                currentTimeMs = mediaPlayer.time.coerceAtLeast(0L)
+                totalTimeMs = mediaPlayer.length.coerceAtLeast(0L)
+            }
         }
     }
-    DisposableEffect(Unit) { onDispose { exoPlayer.release() } }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            try {
+                mediaPlayer.stop()
+                mediaPlayer.detachViews()
+                mediaPlayer.release()
+                libVlc.release()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    BackHandler(enabled = true) { onDismiss() }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+    ) {
+        AndroidView(
+            factory = { ctx ->
+                VLCVideoLayout(ctx).also { layout ->
+                    mediaPlayer.attachViews(layout, null, false, false)
+                }
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(12.dp)
+                .align(Alignment.TopCenter),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.background(Color.Black.copy(alpha = 0.5f), shape = CircleShape)
+            ) {
+                Icon(imageVector = Icons.Default.ArrowBack, contentDescription = "Zamknij", tint = Color.White)
+            }
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = File(filePath).name,
+                color = Color.White,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .background(Color.Black.copy(alpha = 0.55f))
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .align(Alignment.BottomCenter)
+        ) {
+            if (totalTimeMs > 0L) {
+                Slider(
+                    value = (currentTimeMs.toFloat() / totalTimeMs.toFloat()).coerceIn(0f, 1f),
+                    onValueChange = { fraction ->
+                        isSeeking = true
+                        currentTimeMs = (fraction * totalTimeMs).toLong()
+                    },
+                    onValueChangeFinished = {
+                        mediaPlayer.time = currentTimeMs
+                        isSeeking = false
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${formatDurationMs(currentTimeMs)} / ${formatDurationMs(totalTimeMs)}",
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelMedium
+                )
+
+                TextButton(
+                    onClick = {
+                        if (mediaPlayer.isPlaying) {
+                            mediaPlayer.pause()
+                            isPlaying = false
+                        } else {
+                            mediaPlayer.play()
+                            isPlaying = true
+                        }
+                    }
+                ) {
+                    Text(
+                        text = if (isPlaying) "⏸ Pauza" else "▶ Odtwórz",
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                }
+            }
+        }
+    }
 }
 
+private fun formatDurationMs(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val min = totalSec / 60
+    val sec = totalSec % 60
+    return String.format(Locale.US, "%02d:%02d", min, sec)
+}
 @Composable
 fun ViewModeIcon(isGridView: Boolean, tint: Color) {
     Canvas(modifier = Modifier.size(22.dp)) {
