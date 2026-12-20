@@ -40,6 +40,9 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
+import androidx.compose.runtime.saveable.rememberSaveable
 
 @Composable
 fun CreateNewDialog(
@@ -365,15 +368,24 @@ fun ImageViewerDialog(
         val valid = imageFiles.filter { it.exists() && it.isFile }
         if (valid.any { it.absolutePath == targetFile.absolutePath }) valid else listOf(targetFile)
     }
-    var currentIndex by remember {
+    var currentIndex by rememberSaveable(targetFile.absolutePath) {
         mutableIntStateOf(allImages.indexOfFirst { it.absolutePath == targetFile.absolutePath }.coerceAtLeast(0))
     }
     val currentFile = allImages.getOrElse(currentIndex) { targetFile }
     var currentBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
 
-    // Stany powiększenia i przesunięcia obrazu (resetowane przy zmianie zdjęcia)
     var scale by remember(currentIndex) { mutableFloatStateOf(1f) }
     var offset by remember(currentIndex) { mutableStateOf(Offset.Zero) }
+
+    val transformState = .rememberTransformableState { zoomChange, panChange, _ ->
+        val newScale = (scale * zoomChange).coerceIn(1f, 5f)
+        scale = newScale
+        if (newScale > 1.01f) {
+            offset += panChange
+        } else {
+            offset = Offset.Zero
+        }
+    }
 
     LaunchedEffect(currentFile.absolutePath) {
         val path = currentFile.absolutePath
@@ -383,7 +395,6 @@ fun ImageViewerDialog(
                 BitmapFactory.decodeFile(path, bounds)
                 if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
 
-                // Wysoka rozdzielczość (do 2560 px) w pełnej jakości kolorów ARGB_8888
                 var sample = 1
                 while ((bounds.outWidth / sample) > 2560 || (bounds.outHeight / sample) > 2560) {
                     sample *= 2
@@ -394,7 +405,6 @@ fun ImageViewerDialog(
                 }
                 val decoded = BitmapFactory.decodeFile(path, opts) ?: return@withContext null
 
-                // Automatyczny obrót pionowych zdjęć z aparatu według danych EXIF
                 val exif = ExifInterface(path)
                 val orientation = exif.getAttributeInt(
                     ExifInterface.TAG_ORIENTATION,
@@ -438,7 +448,7 @@ fun ImageViewerDialog(
     }
 
     BackHandler(enabled = true) {
-        if (scale > 1f) {
+        if (scale > 1.05f) {
             scale = 1f
             offset = Offset.Zero
         } else {
@@ -487,43 +497,45 @@ fun ImageViewerDialog(
                         )
                     }
                 }
+                if (scale > 1.05f) {
+                    TextButton(onClick = { scale = 1f; offset = Offset.Zero }) {
+                        Text("1:1", color = Color.White)
+                    }
+                }
                 IconButton(onClick = { openInNewWindow(context, currentFile); onDismiss() }) {
                     OpenNewWindowIcon(tint = Color.White)
                 }
             }
 
-            var swipeAccumulator by remember(currentIndex) { mutableFloatStateOf(0f) }
+            var dragOffset by remember { mutableFloatStateOf(0f) }
 
-                        Box(
+            Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
                     .background(Color.Black)
                     .clipToBounds()
-                    .pointerInput(currentIndex, allImages.size) {
-                        detectTransformGestures { _, pan, zoom, _ ->
-                            val newScale = (scale * zoom).coerceIn(1f, 5f)
-                            scale = newScale
-                            if (newScale > 1.02f) {
-                                val maxOffsetX = (size.width * (newScale - 1f)) / 2f
-                                val maxOffsetY = (size.height * (newScale - 1f)) / 2f
-                                offset = Offset(
-                                    x = (offset.x + pan.x).coerceIn(-maxOffsetX, maxOffsetX),
-                                    y = (offset.y + pan.y).coerceIn(-maxOffsetY, maxOffsetY)
-                                )
-                                swipeAccumulator = 0f
-                            } else {
-                                offset = Offset.Zero
-                                swipeAccumulator += pan.x
-                                if (swipeAccumulator < -140f && currentIndex < allImages.lastIndex) {
-                                    swipeAccumulator = 0f
-                                    currentIndex++
-                                } else if (swipeAccumulator > 140f && currentIndex > 0) {
-                                    swipeAccumulator = 0f
-                                    currentIndex--
+                    .foundation.gestures.transformable(state = transformState)
+                    .pointerInput(allImages.size) {
+                        detectHorizontalDragGestures(
+                            onDragEnd = {
+                                if (scale <= 1.05f) {
+                                    if (dragOffset < -60f && currentIndex < allImages.lastIndex) {
+                                        currentIndex++
+                                    } else if (dragOffset > 60f && currentIndex > 0) {
+                                        currentIndex--
+                                    }
+                                }
+                                dragOffset = 0f
+                            },
+                            onDragCancel = { dragOffset = 0f },
+                            onHorizontalDrag = { change, dragAmount ->
+                                if (scale <= 1.05f) {
+                                    change.consume()
+                                    dragOffset += dragAmount
                                 }
                             }
-                        }
+                        )
                     },
                 contentAlignment = Alignment.Center
             ) {
@@ -571,6 +583,7 @@ fun ImageViewerDialog(
         }
     }
 }
+
 
 @Composable
 fun TextEditorDialog(

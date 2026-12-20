@@ -13,6 +13,8 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -49,28 +51,43 @@ fun MainBrowserScreen(
     var fileList by remember { mutableStateOf<List<FileItem>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
 
-    var isGridView by remember { mutableStateOf(false) }
-    var showHidden by remember { mutableStateOf(false) }
-    var sortBy by remember { mutableStateOf("NAME_ASC") }
-    var isSearching by remember { mutableStateOf(false) }
-    var searchQuery by remember { mutableStateOf("") }
+    var isGridView by rememberSaveable { mutableStateOf(false) }
+    var showHidden by rememberSaveable { mutableStateOf(false) }
+    var sortBy by rememberSaveable { mutableStateOf("NAME_ASC") }
+    var isSearching by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
 
     var selectedPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
     var clipboardFiles by remember { mutableStateOf<List<File>>(emptyList()) }
     var isCutOperation by remember { mutableStateOf(false) }
 
-    var showCreateDialog by remember { mutableStateOf<Boolean?>(null) }
-    var renameTarget by remember { mutableStateOf<File?>(null) }
-    var propertiesTarget by remember { mutableStateOf<File?>(null) }
-    var showDeleteConfirm by remember { mutableStateOf(false) }
-    var showCompressDialog by remember { mutableStateOf(false) }
-    var imageFileToView by remember { mutableStateOf<File?>(null) }
-    var archiveFileToView by remember { mutableStateOf<File?>(null) }
+    var showCreateDialog by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    var renameTargetPath by rememberSaveable { mutableStateOf<String?>(null) }
+    var propertiesTargetPath by rememberSaveable { mutableStateOf<String?>(null) }
+    var showDeleteConfirm by rememberSaveable { mutableStateOf(false) }
+    var showCompressDialog by rememberSaveable { mutableStateOf(false) }
+    var imageFilePathToView by rememberSaveable { mutableStateOf<String?>(null) }
+    var archiveFilePathToView by rememberSaveable { mutableStateOf<String?>(null) }
     var refreshTrigger by remember { mutableIntStateOf(0) }
 
-    val openDocTabs = remember { mutableStateListOf<DocumentTab>() }
-    var activeDocTabIndex by remember { mutableIntStateOf(0) }
-    var isDocTabsVisible by remember { mutableStateOf(false) }
+    val openDocTabs = rememberSaveable(
+        saver = listSaver(
+            save = { list -> list.map { "${if (it.isPdf) "P" else "T"}|${it.file.absolutePath}" } },
+            restore = { saved ->
+                mutableStateListOf<DocumentTab>().apply {
+                    saved.forEach { entry ->
+                        val isPdf = entry.startsWith("P|")
+                        val path = entry.substringAfter("|")
+                        val f = File(path)
+                        if (f.exists()) add(DocumentTab(file = f, isPdf = isPdf))
+                    }
+                }
+            }
+        )
+    ) { mutableStateListOf() }
+
+    var activeDocTabIndex by rememberSaveable { mutableIntStateOf(0) }
+    var isDocTabsVisible by rememberSaveable { mutableStateOf(false) }
 
     fun openDocumentInTab(file: File, isPdf: Boolean) {
         val existingIdx = openDocTabs.indexOfFirst { it.file.absolutePath == file.absolutePath }
@@ -87,8 +104,8 @@ fun MainBrowserScreen(
         val ext = file.name.trim().substringAfterLast('.', "").lowercase()
         when {
             ext == "pdf" -> openDocumentInTab(file, isPdf = true)
-            CompressionUtils.isArchiveFile(file.name.trim()) -> archiveFileToView = file
-            isImageFile(file.name) -> imageFileToView = file
+            CompressionUtils.isArchiveFile(file.name.trim()) -> archiveFilePathToView = file.absolutePath
+            isImageFile(file.name) -> imageFilePathToView = file.absolutePath
             isTextFile(file.name) || ext.isEmpty() -> openDocumentInTab(file, isPdf = false)
             else -> onOpenFile(file)
         }
@@ -137,7 +154,7 @@ fun MainBrowserScreen(
         isLoading = false
     }
 
-    BackHandler(enabled = imageFileToView == null && (isSearching || selectedPaths.isNotEmpty() || canGoBack)) {
+    BackHandler(enabled = imageFilePathToView == null && (isSearching || selectedPaths.isNotEmpty() || canGoBack)) {
         when {
             isSearching -> {
                 isSearching = false
@@ -237,11 +254,11 @@ fun MainBrowserScreen(
                             onDeleteSelected = { showDeleteConfirm = true },
                             onCompressSelected = { showCompressDialog = true },
                             onRenameSingle = {
-                                selectedPaths.firstOrNull()?.let { renameTarget = File(it) }
+                                selectedPaths.firstOrNull()?.let { renameTargetPath = it }
                                 selectedPaths = emptySet()
                             },
                             onPropertiesSingle = {
-                                selectedPaths.firstOrNull()?.let { propertiesTarget = File(it) }
+                                selectedPaths.firstOrNull()?.let { propertiesTargetPath = it }
                                 selectedPaths = emptySet()
                             },
                             onOpenNewWindowSingle = {
@@ -467,24 +484,25 @@ fun MainBrowserScreen(
             )
         }
 
-        renameTarget?.let { file ->
+        renameTargetPath?.let { path ->
+            val file = File(path)
             RenameDialog(
                 currentName = file.name,
-                onDismiss = { renameTarget = null },
+                onDismiss = { renameTargetPath = null },
                 onConfirm = { newName ->
                     val dest = File(file.parentFile, newName)
                     val ok = file.renameTo(dest)
-                    renameTarget = null
+                    renameTargetPath = null
                     if (ok) refreshTrigger++
                     else Toast.makeText(context, "Błąd zmiany nazwy", Toast.LENGTH_SHORT).show()
                 }
             )
         }
 
-        propertiesTarget?.let { file ->
+        propertiesTargetPath?.let { path ->
             FilePropertiesDialog(
-                file = file,
-                onDismiss = { propertiesTarget = null }
+                file = File(path),
+                onDismiss = { propertiesTargetPath = null }
             )
         }
 
@@ -548,23 +566,23 @@ fun MainBrowserScreen(
             )
         }
 
-        imageFileToView?.let { file ->
+        imageFilePathToView?.let { path ->
             val folderImages = remember(fileList) {
                 fileList
                     .filter { !it.isDirectory && isImageFile(it.name) }
-                    .mapNotNull { it.uri.path?.let { path -> File(path) } }
+                    .mapNotNull { it.uri.path?.let { p -> File(p) } }
             }
             ImageViewerDialog(
-                initialFile = file,
+                initialFile = File(path),
                 imageFiles = folderImages,
-                onDismiss = { imageFileToView = null }
+                onDismiss = { imageFilePathToView = null }
             )
         }
 
-        archiveFileToView?.let { file ->
+        archiveFilePathToView?.let { path ->
             ZipViewerDialog(
-                file = file,
-                onDismiss = { archiveFileToView = null },
+                file = File(path),
+                onDismiss = { archiveFilePathToView = null },
                 onExtracted = { refreshTrigger++ }
             )
         }
