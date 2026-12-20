@@ -73,6 +73,11 @@ object CompressionUtils {
         }
         return entries
     }
+    
+    fun unzipFile(zipFile: File, destinationDir: File) {
+        unzipAll(zipFile, destinationDir)
+    }
+
     fun unzipAll(
         zipFile: File,
         destinationDir: File,
