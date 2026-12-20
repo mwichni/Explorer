@@ -360,20 +360,19 @@ fun ImageViewerDialog(
     var currentIndex by remember {
         mutableIntStateOf(allImages.indexOfFirst { it.absolutePath == targetFile.absolutePath }.coerceAtLeast(0))
     }
-    var isFullScreen by remember { mutableStateOf(false) }
     val currentFile = allImages.getOrElse(currentIndex) { targetFile }
-
-    // Trzymamy bitmapę razem z jej ścieżką w jednym stanie, bez resetowania klucza remember
-    var loadedPair by remember { mutableStateOf<Pair<String, android.graphics.Bitmap?>?>(null) }
+    var currentBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
 
     LaunchedEffect(currentFile.absolutePath) {
         val path = currentFile.absolutePath
-        val bmp = withContext(Dispatchers.IO) {
+        val newBmp = withContext(Dispatchers.IO) {
             try {
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(path, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
+
                 var sample = 1
-                while ((bounds.outWidth / sample) > 1080 || (bounds.outHeight / sample) > 1080) {
+                while ((bounds.outWidth / sample) > 900 || (bounds.outHeight / sample) > 900) {
                     sample *= 2
                 }
                 val opts = BitmapFactory.Options().apply {
@@ -385,114 +384,113 @@ fun ImageViewerDialog(
                 null
             }
         }
-        loadedPair = path to bmp
+        val previous = currentBitmap
+        currentBitmap = newBmp
+        if (previous != null && previous != newBmp && !previous.isRecycled) {
+            previous.recycle()
+        }
     }
 
-    val currentBitmap = if (loadedPair?.first == currentFile.absolutePath) loadedPair?.second else null
+    DisposableEffect(Unit) {
+        onDispose {
+            try {
+                if (currentBitmap != null && !currentBitmap!!.isRecycled) {
+                    currentBitmap!!.recycle()
+                }
+            } catch (_: Throwable) {}
+        }
+    }
 
     BackHandler(enabled = true) { onDismiss() }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = !isFullScreen)
+    Surface(
+        color = Color.Black,
+        modifier = Modifier.fillMaxSize()
     ) {
-        Surface(
-            shape = if (isFullScreen) MaterialTheme.shapes.extraSmall else MaterialTheme.shapes.extraLarge,
-            tonalElevation = 6.dp,
-            modifier = if (isFullScreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = currentFile.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (allImages.size > 1) {
-                            Text(
-                                text = "Zdjęcie ${currentIndex + 1} z ${allImages.size}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    IconButton(onClick = { isFullScreen = !isFullScreen }) {
-                        FullScreenToggleIcon(isFullScreen = isFullScreen, tint = LocalContentColor.current)
-                    }
-                    IconButton(onClick = { openInNewWindow(context, currentFile); onDismiss() }) {
-                        OpenNewWindowIcon(tint = LocalContentColor.current)
-                    }
-                }
-
-                Spacer(Modifier.height(8.dp))
-
-                var dragOffset by remember { mutableFloatStateOf(0f) }
-                val boxModifier = if (isFullScreen) {
-                    Modifier.weight(1f).fillMaxWidth()
-                } else {
-                    Modifier.fillMaxWidth().height(340.dp)
-                }
-
-                Box(
-                    modifier = boxModifier
-                        .background(Color.Black, RoundedCornerShape(8.dp))
-                        .pointerInput(allImages.size) {
-                            detectHorizontalDragGestures(
-                                onDragEnd = {
-                                    if (dragOffset < -50f && currentIndex < allImages.lastIndex) {
-                                        currentIndex++
-                                    } else if (dragOffset > 50f && currentIndex > 0) {
-                                        currentIndex--
-                                    }
-                                    dragOffset = 0f
-                                },
-                                onDragCancel = { dragOffset = 0f },
-                                onHorizontalDrag = { change, dragAmount ->
-                                    change.consume()
-                                    dragOffset += dragAmount
-                                }
-                            )
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (currentBitmap != null) {
-                        Image(
-                            bitmap = currentBitmap.asImageBitmap(),
-                            contentDescription = currentFile.name,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        CircularProgressIndicator(color = Color.White)
-                    }
-                }
-
-                Spacer(Modifier.height(8.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+        Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = currentFile.name,
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     if (allImages.size > 1) {
-                        Row {
-                            TextButton(enabled = currentIndex > 0, onClick = { currentIndex-- }) {
-                                Text("< Poprzednie")
-                            }
-                            TextButton(enabled = currentIndex < allImages.lastIndex, onClick = { currentIndex++ }) {
-                                Text("Następne >")
-                            }
-                        }
-                    } else {
-                        Spacer(Modifier.width(1.dp))
+                        Text(
+                            text = "Zdjęcie ${currentIndex + 1} z ${allImages.size}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.LightGray
+                        )
                     }
-                    TextButton(onClick = onDismiss) { Text("Zamknij") }
+                }
+                IconButton(onClick = { openInNewWindow(context, currentFile); onDismiss() }) {
+                    OpenNewWindowIcon(tint = Color.White)
+                }
+            }
+
+            var dragOffset by remember { mutableFloatStateOf(0f) }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .pointerInput(allImages.size) {
+                        detectHorizontalDragGestures(
+                            onDragEnd = {
+                                if (dragOffset < -50f && currentIndex < allImages.lastIndex) {
+                                    currentIndex++
+                                } else if (dragOffset > 50f && currentIndex > 0) {
+                                    currentIndex--
+                                }
+                                dragOffset = 0f
+                            },
+                            onDragCancel = { dragOffset = 0f },
+                            onHorizontalDrag = { change, dragAmount ->
+                                change.consume()
+                                dragOffset += dragAmount
+                            }
+                        )
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                val bmp = currentBitmap
+                if (bmp != null && !bmp.isRecycled) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = currentFile.name,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    CircularProgressIndicator(color = Color.White)
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (allImages.size > 1) {
+                    Row {
+                        TextButton(enabled = currentIndex > 0, onClick = { currentIndex-- }) {
+                            Text("< Poprzednie", color = if (currentIndex > 0) Color.White else Color.Gray)
+                        }
+                        TextButton(enabled = currentIndex < allImages.lastIndex, onClick = { currentIndex++ }) {
+                            Text("Następne >", color = if (currentIndex < allImages.lastIndex) Color.White else Color.Gray)
+                        }
+                    }
+                } else {
+                    Spacer(Modifier.width(1.dp))
+                }
+                TextButton(onClick = onDismiss) {
+                    Text("Zamknij", color = Color.White)
                 }
             }
         }
