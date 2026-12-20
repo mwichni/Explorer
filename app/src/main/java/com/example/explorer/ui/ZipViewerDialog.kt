@@ -135,10 +135,11 @@ fun ZipViewerDialog(
                 }
             }
             isExtracting = false
-            if (extracted != null && extracted.exists()) {
+                        if (extracted != null && extracted.exists()) {
                 val ext = extracted.extension.lowercase()
                 when {
                     ext == "pdf" -> innerPdfFile = extracted
+                    CompressionUtils.isArchiveFile(extracted.name) -> innerArchiveFile = extracted
                     isImageFile(extracted.name) -> innerImageFile = extracted
                     isTextFile(extracted.name) || ext.isEmpty() -> innerTextFile = extracted
                     else -> openFileWith(context, extracted)
