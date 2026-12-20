@@ -33,6 +33,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
+import android.graphics.Matrix
+import android.media.ExifInterface
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
 
 @Composable
 fun CreateNewDialog(
@@ -364,6 +370,10 @@ fun ImageViewerDialog(
     val currentFile = allImages.getOrElse(currentIndex) { targetFile }
     var currentBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
 
+    // Stany powiększenia i przesunięcia obrazu (resetowane przy zmianie zdjęcia)
+    var scale by remember(currentIndex) { mutableFloatStateOf(1f) }
+    var offset by remember(currentIndex) { mutableStateOf(Offset.Zero) }
+
     LaunchedEffect(currentFile.absolutePath) {
         val path = currentFile.absolutePath
         val newBmp = withContext(Dispatchers.IO) {
@@ -372,15 +382,39 @@ fun ImageViewerDialog(
                 BitmapFactory.decodeFile(path, bounds)
                 if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
 
+                // Wysoka rozdzielczość (do 2560 px) w pełnej jakości kolorów ARGB_8888
                 var sample = 1
-                while ((bounds.outWidth / sample) > 900 || (bounds.outHeight / sample) > 900) {
+                while ((bounds.outWidth / sample) > 2560 || (bounds.outHeight / sample) > 2560) {
                     sample *= 2
                 }
                 val opts = BitmapFactory.Options().apply {
                     inSampleSize = sample
-                    inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+                    inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
                 }
-                BitmapFactory.decodeFile(path, opts)
+                val decoded = BitmapFactory.decodeFile(path, opts) ?: return@withContext null
+
+                // Automatyczny obrót pionowych zdjęć z aparatu według danych EXIF
+                val exif = ExifInterface(path)
+                val orientation = exif.getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL
+                )
+                val degrees = when (orientation) {
+                    ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                    ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                    ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                    else -> 0f
+                }
+                if (degrees != 0f) {
+                    val matrix = Matrix().apply { postRotate(degrees) }
+                    val rotated = android.graphics.Bitmap.createBitmap(
+                        decoded, 0, 0, decoded.width, decoded.height, matrix, true
+                    )
+                    if (rotated != decoded) decoded.recycle()
+                    rotated
+                } else {
+                    decoded
+                }
             } catch (_: Throwable) {
                 null
             }
@@ -402,13 +436,28 @@ fun ImageViewerDialog(
         }
     }
 
-    BackHandler(enabled = true) { onDismiss() }
+    BackHandler(enabled = true) {
+        if (scale > 1f) {
+            scale = 1f
+            offset = Offset.Zero
+        } else {
+            onDismiss()
+        }
+    }
 
     Surface(
         color = Color.Black,
-        modifier = Modifier.fillMaxSize().zIndex(10f)
+        modifier = Modifier
+            .fillMaxSize()
+            .zIndex(10f)
     ) {
-        Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(12.dp)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -422,9 +471,16 @@ fun ImageViewerDialog(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (allImages.size > 1) {
+                    val infoLine = buildString {
+                        if (allImages.size > 1) append("Zdjęcie ${currentIndex + 1} z ${allImages.size}")
+                        if (scale > 1.05f) {
+                            if (isNotEmpty()) append(" • ")
+                            append("Zoom ${String.format(Locale.US, "%.1fx", scale)}")
+                        }
+                    }
+                    if (infoLine.isNotEmpty()) {
                         Text(
-                            text = "Zdjęcie ${currentIndex + 1} z ${allImages.size}",
+                            text = infoLine,
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.LightGray
                         )
@@ -435,28 +491,51 @@ fun ImageViewerDialog(
                 }
             }
 
-            var dragOffset by remember { mutableFloatStateOf(0f) }
+            var swipeAccumulator by remember(currentIndex) { mutableFloatStateOf(0f) }
 
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .pointerInput(allImages.size) {
-                        detectHorizontalDragGestures(
-                            onDragEnd = {
-                                if (dragOffset < -50f && currentIndex < allImages.lastIndex) {
-                                    currentIndex++
-                                } else if (dragOffset > 50f && currentIndex > 0) {
-                                    currentIndex--
+                    .background(Color.Black)
+                    .pointerInput(currentIndex, allImages.size) {
+                        detectTapGestures(
+                            onDoubleTap = {
+                                if (scale > 1f) {
+                                    scale = 1f
+                                    offset = Offset.Zero
+                                } else {
+                                    scale = 2.5f
                                 }
-                                dragOffset = 0f
-                            },
-                            onDragCancel = { dragOffset = 0f },
-                            onHorizontalDrag = { change, dragAmount ->
-                                change.consume()
-                                dragOffset += dragAmount
                             }
                         )
+                    }
+                    .pointerInput(currentIndex, allImages.size) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            val newScale = (scale * zoom).coerceIn(1f, 5f)
+                            scale = newScale
+                            if (newScale > 1.02f) {
+                                // Gdy powiększone: przesuwamy kadr wewnątrz obrazu
+                                val maxOffsetX = (size.width * (newScale - 1f)) / 2f
+                                val maxOffsetY = (size.height * (newScale - 1f)) / 2f
+                                offset = Offset(
+                                    x = (offset.x + pan.x).coerceIn(-maxOffsetX, maxOffsetX),
+                                    y = (offset.y + pan.y).coerceIn(-maxOffsetY, maxOffsetY)
+                                )
+                                swipeAccumulator = 0f
+                            } else {
+                                // Gdy 1x: akumulujemy ruch poziomy do zmiany zdjęcia
+                                offset = Offset.Zero
+                                swipeAccumulator += pan.x
+                                if (swipeAccumulator < -140f && currentIndex < allImages.lastIndex) {
+                                    swipeAccumulator = 0f
+                                    currentIndex++
+                                } else if (swipeAccumulator > 140f && currentIndex > 0) {
+                                    swipeAccumulator = 0f
+                                    currentIndex--
+                                }
+                            }
+                        }
                     },
                 contentAlignment = Alignment.Center
             ) {
@@ -466,7 +545,14 @@ fun ImageViewerDialog(
                         bitmap = bmp.asImageBitmap(),
                         contentDescription = currentFile.name,
                         contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer(
+                                scaleX = scale,
+                                scaleY = scale,
+                                translationX = offset.x,
+                                translationY = offset.y
+                            )
                     )
                 } else {
                     CircularProgressIndicator(color = Color.White)
