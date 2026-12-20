@@ -352,15 +352,24 @@ fun ImageViewerDialog(
             listOf(targetFile)
         }
     }
-    val initialIndex = remember(allImages, targetFile) {
-        allImages.indexOfFirst { it.absolutePath == targetFile.absolutePath }.coerceAtLeast(0)
+    var currentIndex by remember(allImages, targetFile) {
+        mutableIntStateOf(allImages.indexOfFirst { it.absolutePath == targetFile.absolutePath }.coerceAtLeast(0))
     }
-    val pagerState = androidx.compose.foundation.pager.rememberPagerState(
-        initialPage = initialIndex,
-        pageCount = { allImages.size }
-    )
     var isFullScreen by remember { mutableStateOf(false) }
-    val currentFile = allImages.getOrElse(pagerState.currentPage) { targetFile }
+    val currentFile = allImages.getOrElse(currentIndex) { targetFile }
+
+    var pageBitmap by remember(currentFile.absolutePath) { mutableStateOf<android.graphics.Bitmap?>(null) }
+
+    LaunchedEffect(currentFile.absolutePath) {
+        withContext(Dispatchers.IO) {
+            val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
+            pageBitmap = BitmapFactory.decodeFile(currentFile.absolutePath, opts)
+        }
+    }
+
+    androidx.activity.compose.BackHandler(enabled = true) {
+        onDismiss()
+    }
 
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,
@@ -386,7 +395,7 @@ fun ImageViewerDialog(
                         )
                         if (allImages.size > 1) {
                             Text(
-                                text = "Zdjęcie ${pagerState.currentPage + 1} z ${allImages.size} (przesuń palcem)",
+                                text = "Zdjęcie ${currentIndex + 1} z ${allImages.size}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -402,46 +411,70 @@ fun ImageViewerDialog(
 
                 Spacer(Modifier.height(8.dp))
 
-                androidx.compose.foundation.pager.HorizontalPager(
-                    state = pagerState,
+                var dragOffset by remember { mutableFloatStateOf(0f) }
+
+                Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
                         .background(Color.Black, androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
-                ) { pageIndex ->
-                    val pageFile = allImages[pageIndex]
-                    var pageBitmap by remember(pageFile.absolutePath) { mutableStateOf<android.graphics.Bitmap?>(null) }
-
-                    LaunchedEffect(pageFile.absolutePath) {
-                        withContext(Dispatchers.IO) {
-                            val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
-                            pageBitmap = BitmapFactory.decodeFile(pageFile.absolutePath, opts)
-                        }
-                    }
-
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        if (pageBitmap != null) {
-                            Image(
-                                bitmap = pageBitmap!!.asImageBitmap(),
-                                contentDescription = pageFile.name,
-                                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-                                modifier = Modifier.fillMaxSize()
+                        .androidx.compose.ui.input.pointer.pointerInput(currentIndex, allImages.size) {
+                            androidx.compose.foundation.gestures.detectHorizontalDragGestures(
+                                onDragEnd = {
+                                    if (dragOffset < -60f && currentIndex < allImages.lastIndex) {
+                                        currentIndex++
+                                    } else if (dragOffset > 60f && currentIndex > 0) {
+                                        currentIndex--
+                                    }
+                                    dragOffset = 0f
+                                },
+                                onDragCancel = { dragOffset = 0f },
+                                onHorizontalDrag = { change, dragAmount ->
+                                    change.consume()
+                                    dragOffset += dragAmount
+                                }
                             )
-                        } else {
-                            CircularProgressIndicator(color = Color.White)
-                        }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (pageBitmap != null) {
+                        Image(
+                            bitmap = pageBitmap!!.asImageBitmap(),
+                            contentDescription = currentFile.name,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        CircularProgressIndicator(color = Color.White)
                     }
                 }
 
                 Spacer(Modifier.height(8.dp))
 
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (allImages.size > 1) {
+                        Row {
+                            TextButton(enabled = currentIndex > 0, onClick = { currentIndex-- }) {
+                                Text("< Poprzednie")
+                            }
+                            TextButton(enabled = currentIndex < allImages.lastIndex, onClick = { currentIndex++ }) {
+                                Text("Następne >")
+                            }
+                        }
+                    } else {
+                        Spacer(Modifier.width(1.dp))
+                    }
                     TextButton(onClick = onDismiss) { Text("Zamknij") }
                 }
             }
         }
     }
 }
+
 
 @Composable
 fun TextEditorDialog(
