@@ -260,8 +260,7 @@ fun MainBrowserScreen(
                             onOpenNewWindowSingle = {
                                 selectedPaths.firstOrNull()?.let { openInNewWindow(context, File(it)) }
                                 selectedPaths = emptySet()
-                            }
-                                                  onOpenNewWindowSingle = {
+                            },                 onOpenNewWindowSingle = {
                                 selectedPaths.firstOrNull()?.let { openInNewWindow(context, File(it)) }
                                 selectedPaths = emptySet()
                             },

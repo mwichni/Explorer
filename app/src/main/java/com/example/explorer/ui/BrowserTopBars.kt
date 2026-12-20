@@ -195,70 +195,89 @@ fun SelectionActionBar(
     onCompressSelected: () -> Unit,
     onRenameSingle: () -> Unit,
     onPropertiesSingle: () -> Unit,
-    onOpenNewWindowSingle: () -> Unit
+    onOpenNewWindowSingle: () -> Unit,
+    onCreateShortcutSingle: () -> Unit
 ) {
-    var moreMenu by remember { mutableStateOf(false) }
+    var menuExpanded by remember { mutableStateOf(false) }
 
-    Surface(
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        modifier = Modifier.fillMaxWidth()
-    ) {
+    Surface(tonalElevation = 6.dp) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            IconButton(onClick = onClearSelection) {
-                Icon(Icons.Default.Close, contentDescription = "Anuluj")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onClearSelection) {
+                    Icon(Icons.Default.Close, contentDescription = "Anuluj")
+                }
+                Text(
+                    text = "$selectedCount",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
             }
-            Text(
-                text = "$selectedCount",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f)
-            )
-            IconButton(onClick = onSelectAll) {
-                Icon(Icons.Default.CheckCircle, contentDescription = "Zaznacz wszystko")
-            }
-            IconButton(onClick = onCopySelected) {
-                CopyVectorIcon(tint = LocalContentColor.current)
-            }
-            IconButton(onClick = onCutSelected) {
-                CutVectorIcon(tint = LocalContentColor.current)
-            }
-            IconButton(onClick = onCompressSelected) {
-                ZipVectorIcon(tint = LocalContentColor.current)
-            }
-            IconButton(onClick = onDeleteSelected) {
-                Icon(Icons.Default.Delete, contentDescription = "Usuń", tint = MaterialTheme.colorScheme.error)
-            }
-            if (selectedCount == 1) {
-                Box {
-                    IconButton(onClick = { moreMenu = true }) {
-                        Icon(Icons.Default.MoreVert, contentDescription = "Więcej")
-                    }
-                    DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Otwórz w nowym oknie") },
-                            onClick = { moreMenu = false; onOpenNewWindowSingle() }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Zmień nazwę") },
-                            onClick = { moreMenu = false; onRenameSingle() }
-                        )
-                                            DropdownMenuItem(
-                        text = { Text("Dodaj skrót do ekranu głównego") },
-                        leadingIcon = { Icon(Icons.Default.Star, contentDescription = null) },
-                        onClick = {
-                            moreMenuExpanded = false
-                            onCreateShortcutSingle()
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onSelectAll) {
+                    SelectAllIcon(tint = LocalContentColor.current)
+                }
+                IconButton(onClick = onCopySelected) {
+                    CopyIcon(tint = LocalContentColor.current)
+                }
+                IconButton(onClick = onCutSelected) {
+                    CutIcon(tint = LocalContentColor.current)
+                }
+                IconButton(onClick = onCompressSelected) {
+                    ZipArchiveIcon(tint = LocalContentColor.current)
+                }
+                IconButton(onClick = onDeleteSelected) {
+                    Icon(Icons.Default.Delete, contentDescription = "Usuń", tint = MaterialTheme.colorScheme.error)
+                }
+
+                if (selectedCount == 1) {
+                    Box {
+                        IconButton(onClick = { menuExpanded = true }) {
+                            Icon(Icons.Default.MoreVert, contentDescription = "Więcej")
                         }
-                    )
-                        DropdownMenuItem(
-                            text = { Text("Właściwości") },
-                            onClick = { moreMenu = false; onPropertiesSingle() }
-                        )
+                        DropdownMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Otwórz w nowym oknie") },
+                                leadingIcon = { OpenNewWindowIcon(tint = LocalContentColor.current) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onOpenNewWindowSingle()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Dodaj skrót do ekranu głównego") },
+                                leadingIcon = { Icon(Icons.Default.Star, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onCreateShortcutSingle()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Zmień nazwę") },
+                                leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onRenameSingle()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Właściwości") },
+                                leadingIcon = { Icon(Icons.Default.Info, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onPropertiesSingle()
+                                }
+                            )
+                        }
                     }
                 }
             }
