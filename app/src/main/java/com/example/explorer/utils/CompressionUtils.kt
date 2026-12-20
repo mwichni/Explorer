@@ -20,6 +20,14 @@ data class ArchiveEntryItem(
 object CompressionUtils {
 
     private const val BUFFER_SIZE = 64 * 1024
+    fun isArchiveFile(fileName: String): Boolean {
+        val ext = fileName.substringAfterLast('.', "").lowercase()
+        return ext in setOf("zip", "rar", "7z", "tar", "gz")
+    }
+
+    fun unzipFile(zipFile: File, destDir: File) {
+        unzipAll(zipFile, destDir)
+    }
 
     fun zipFiles(sources: List<File>, destinationZip: File) {
         destinationZip.parentFile?.mkdirs()
