@@ -147,7 +147,9 @@ fun ZipViewerDialog(
             }
         }
     }
-     Dialog(
+    var selectedEntryNames by remember(currentInnerDir) { mutableStateOf<Set<String>>(emptySet()) }
+
+    Dialog(
         onDismissRequest = { if (!isExtracting) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = !isFullScreen)
     ) {
@@ -167,7 +169,6 @@ fun ZipViewerDialog(
                     .fillMaxSize()
                     .padding(16.dp)
             ) {
-                // Górny pasek okna archiwum
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -194,12 +195,10 @@ fun ZipViewerDialog(
                         )
                     }
 
-                    // Przycisk powiększenia na pełny ekran
                     IconButton(onClick = { isFullScreen = !isFullScreen }) {
                         FullScreenToggleIcon(isFullScreen = isFullScreen, tint = LocalContentColor.current)
                     }
 
-                    // Przycisk otwarcia w nowym oknie systemowym
                     IconButton(onClick = { openInNewWindow(context, file); onDismiss() }) {
                         OpenNewWindowIcon(tint = LocalContentColor.current)
                     }
@@ -208,7 +207,6 @@ fun ZipViewerDialog(
                 Spacer(Modifier.height(8.dp))
                 HorizontalDivider()
 
-                // Środek: lista folderów i plików wewnątrz archiwum
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -236,7 +234,6 @@ fun ZipViewerDialog(
                                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                                 }
                                 LazyColumn(modifier = Modifier.fillMaxSize()) {
-                                    // Wiersz powrotu do katalogu nadrzędnego wewnątrz archiwum
                                     if (currentInnerDir.isNotEmpty()) {
                                         item(key = ".._parent") {
                                             Row(
@@ -261,13 +258,23 @@ fun ZipViewerDialog(
 
                                     items(visibleItems, key = { it.name }) { entry ->
                                         val displayName = entry.name.substringAfterLast('/')
+                                        val isChecked = entry.name in selectedEntryNames
+
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .clickable(enabled = !isExtracting) {
-                                                    openInnerEntry(entry)
+                                                    if (selectedEntryNames.isNotEmpty() && !entry.isDirectory) {
+                                                        selectedEntryNames = if (isChecked) {
+                                                            selectedEntryNames - entry.name
+                                                        } else {
+                                                            selectedEntryNames + entry.name
+                                                        }
+                                                    } else {
+                                                        openInnerEntry(entry)
+                                                    }
                                                 }
-                                                .padding(vertical = 8.dp, horizontal = 4.dp),
+                                                .padding(vertical = 4.dp, horizontal = 4.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             if (entry.isDirectory) {
@@ -292,6 +299,17 @@ fun ZipViewerDialog(
                                                     )
                                                 }
                                             }
+                                            Checkbox(
+                                                checked = isChecked,
+                                                enabled = !isExtracting,
+                                                onCheckedChange = { checked ->
+                                                    selectedEntryNames = if (checked) {
+                                                        selectedEntryNames + entry.name
+                                                    } else {
+                                                        selectedEntryNames - entry.name
+                                                    }
+                                                }
+                                            )
                                         }
                                     }
                                 }
@@ -307,27 +325,63 @@ fun ZipViewerDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val hasSelection = selectedEntryNames.isNotEmpty()
+                    val extractLabel = if (hasSelection) {
+                        "Wypakuj zaznaczone (${selectedEntryNames.size})"
+                    } else {
+                        "Wypakuj wszystko"
+                    }
+
                     TextButton(
                         enabled = !isLoading && !isExtracting && errorMsg == null && allEntries.isNotEmpty(),
                         onClick = {
                             isExtracting = true
                             val destFolder = File(file.parentFile, file.nameWithoutExtension)
+                            val selectionSnapshot = selectedEntryNames.toSet()
+
                             scope.launch {
                                 val result = withContext(Dispatchers.IO) {
                                     try {
-                                        if (isSevenZipSupported) {
-                                            destFolder.mkdirs()
-                                            val canonicalDest = destFolder.canonicalPath + File.separator
-                                            Rar5Helper.extractAll(file) { rawEntryPath ->
-                                                val clean = rawEntryPath.replace('\\', '/').trimStart('/')
-                                                val target = File(destFolder, clean)
-                                                if (!target.canonicalPath.startsWith(canonicalDest)) {
-                                                    throw SecurityException("Niebezpieczna ścieżka (Zip Slip): $clean")
+                                        destFolder.mkdirs()
+                                        val canonicalDest = destFolder.canonicalPath + File.separator
+
+                                        if (!hasSelection) {
+                                            if (isSevenZipSupported) {
+                                                Rar5Helper.extractAll(file) { rawEntryPath ->
+                                                    val clean = rawEntryPath.replace('\\', '/').trimStart('/')
+                                                    val target = File(destFolder, clean)
+                                                    if (!target.canonicalPath.startsWith(canonicalDest)) {
+                                                        throw SecurityException("Niebezpieczna ścieżka: $clean")
+                                                    }
+                                                    target
                                                 }
-                                                target
+                                            } else {
+                                                CompressionUtils.unzipAll(file, destFolder)
                                             }
                                         } else {
-                                            CompressionUtils.unzipAll(file, destFolder)
+                                            // Wypakowanie tylko zaznaczonych plików/folderów
+                                            val matchingFiles = allEntries.filter { item ->
+                                                !item.isDirectory && selectionSnapshot.any { sel ->
+                                                    item.name == sel || item.name.startsWith("$sel/")
+                                                }
+                                            }
+                                            for (item in matchingFiles) {
+                                                val target = File(destFolder, item.name)
+                                                if (!target.canonicalPath.startsWith(canonicalDest)) {
+                                                    throw SecurityException("Niebezpieczna ścieżka: ${item.name}")
+                                                }
+                                                target.parentFile?.mkdirs()
+                                                if (isSevenZipSupported) {
+                                                    Rar5Helper.extractSingle(file, item.name, target)
+                                                } else {
+                                                    val extractedTemp = CompressionUtils.extractSingleZipEntry(
+                                                        file,
+                                                        item.name,
+                                                        previewCacheDir
+                                                    )
+                                                    extractedTemp?.copyTo(target, overwrite = true)
+                                                }
+                                            }
                                         }
                                         Result.success(Unit)
                                     } catch (e: Exception) {
@@ -345,7 +399,7 @@ fun ZipViewerDialog(
                             }
                         }
                     ) {
-                        Text("Wypakuj wszystko")
+                        Text(extractLabel)
                     }
 
                     TextButton(

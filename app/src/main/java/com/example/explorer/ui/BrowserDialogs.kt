@@ -224,6 +224,7 @@ fun PdfViewerDialog(file: File, onDismiss: () -> Unit) {
     var totalPages by remember { mutableIntStateOf(0) }
     var pageBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var isFullScreen by remember { mutableStateOf(false) }
 
     LaunchedEffect(file, currentPageIndex) {
         withContext(Dispatchers.IO) {
@@ -256,68 +257,81 @@ fun PdfViewerDialog(file: File, onDismiss: () -> Unit) {
         }
     }
 
-    AlertDialog(
+    androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,
-        title = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(text = file.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (totalPages > 0) {
-                        Text(
-                            text = "Strona ${currentPageIndex + 1} z $totalPages",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = !isFullScreen)
+    ) {
+        Surface(
+            shape = if (isFullScreen) MaterialTheme.shapes.extraSmall else MaterialTheme.shapes.extraLarge,
+            tonalElevation = 6.dp,
+            modifier = if (isFullScreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth().heightIn(min = 320.dp, max = 560.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(text = file.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (totalPages > 0) {
+                            Text(
+                                text = "Strona ${currentPageIndex + 1} z $totalPages",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    IconButton(onClick = { isFullScreen = !isFullScreen }) {
+                        FullScreenToggleIcon(isFullScreen = isFullScreen, tint = LocalContentColor.current)
+                    }
+                    IconButton(onClick = { openInNewWindow(context, file); onDismiss() }) {
+                        OpenNewWindowIcon(tint = LocalContentColor.current)
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .background(Color.DarkGray),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (errorMsg != null) {
+                        Text(text = errorMsg!!, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp))
+                    } else if (pageBitmap != null) {
+                        Image(
+                            bitmap = pageBitmap!!.asImageBitmap(),
+                            contentDescription = "Strona PDF",
+                            modifier = Modifier.fillMaxSize()
                         )
+                    } else {
+                        CircularProgressIndicator()
                     }
                 }
-                IconButton(onClick = { openInNewWindow(context, file); onDismiss() }) {
-                    OpenNewWindowIcon(tint = LocalContentColor.current)
-                }
-            }
-        },
-        text = {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 360.dp)
-                    .background(Color.DarkGray),
-                contentAlignment = Alignment.Center
-            ) {
-                if (errorMsg != null) {
-                    Text(text = errorMsg!!, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp))
-                } else if (pageBitmap != null) {
-                    Image(
-                        bitmap = pageBitmap!!.asImageBitmap(),
-                        contentDescription = "Strona PDF",
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    CircularProgressIndicator()
-                }
-            }
-        },
-        confirmButton = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row {
-                    TextButton(enabled = currentPageIndex > 0, onClick = { currentPageIndex-- }) {
-                        Text("< Poprzednia")
+
+                Spacer(Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row {
+                        TextButton(enabled = currentPageIndex > 0, onClick = { currentPageIndex-- }) {
+                            Text("< Poprzednia")
+                        }
+                        TextButton(enabled = currentPageIndex < totalPages - 1, onClick = { currentPageIndex++ }) {
+                            Text("Następna >")
+                        }
                     }
-                    TextButton(enabled = currentPageIndex < totalPages - 1, onClick = { currentPageIndex++ }) {
-                        Text("Następna >")
-                    }
+                    TextButton(onClick = onDismiss) { Text("Zamknij") }
                 }
-                TextButton(onClick = onDismiss) { Text("Zamknij") }
             }
         }
-    )
+    }
 }
 
 @Composable
@@ -330,39 +344,56 @@ fun ImageViewerDialog(
     val context = LocalContext.current
     val targetFile = initialFile ?: file ?: return
     val bitmap = remember(targetFile) { BitmapFactory.decodeFile(targetFile.absolutePath) }
+    var isFullScreen by remember { mutableStateOf(false) }
 
-    AlertDialog(
+    androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,
-        title = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(targetFile.name, maxLines = 1, modifier = Modifier.weight(1f))
-                IconButton(onClick = { openInNewWindow(context, targetFile); onDismiss() }) {
-                    OpenNewWindowIcon(tint = LocalContentColor.current)
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = !isFullScreen)
+    ) {
+        Surface(
+            shape = if (isFullScreen) MaterialTheme.shapes.extraSmall else MaterialTheme.shapes.extraLarge,
+            tonalElevation = 6.dp,
+            modifier = if (isFullScreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth().heightIn(min = 300.dp, max = 560.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(targetFile.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    IconButton(onClick = { isFullScreen = !isFullScreen }) {
+                        FullScreenToggleIcon(isFullScreen = isFullScreen, tint = LocalContentColor.current)
+                    }
+                    IconButton(onClick = { openInNewWindow(context, targetFile); onDismiss() }) {
+                        OpenNewWindowIcon(tint = LocalContentColor.current)
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    if (bitmap != null) {
+                        val imageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
+                        Image(
+                            bitmap = imageBitmap,
+                            contentDescription = targetFile.name,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Text("Nie można wczytać obrazu")
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onDismiss) { Text("Zamknij") }
                 }
             }
-        },
-        text = {
-            if (bitmap != null) {
-                val imageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
-                Image(
-                    bitmap = imageBitmap,
-                    contentDescription = targetFile.name,
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp)
-                )
-            } else {
-                Text("Nie można wczytać obrazu")
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Zamknij") }
         }
-    )
+    }
 }
-
 @Composable
 fun TextEditorDialog(
     file: File,
@@ -370,6 +401,7 @@ fun TextEditorDialog(
     onSaved: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    var isFullScreen by remember { mutableStateOf(false) }
     var content by remember {
         mutableStateOf(
             try {
@@ -381,41 +413,55 @@ fun TextEditorDialog(
         )
     }
 
-    AlertDialog(
+    androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,
-        title = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(file.name, maxLines = 1, modifier = Modifier.weight(1f))
-                IconButton(onClick = { openInNewWindow(context, file); onDismiss() }) {
-                    OpenNewWindowIcon(tint = LocalContentColor.current)
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = !isFullScreen)
+    ) {
+        Surface(
+            shape = if (isFullScreen) MaterialTheme.shapes.extraSmall else MaterialTheme.shapes.extraLarge,
+            tonalElevation = 6.dp,
+            modifier = if (isFullScreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth().heightIn(min = 320.dp, max = 560.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(file.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    IconButton(onClick = { isFullScreen = !isFullScreen }) {
+                        FullScreenToggleIcon(isFullScreen = isFullScreen, tint = LocalContentColor.current)
+                    }
+                    IconButton(onClick = { openInNewWindow(context, file); onDismiss() }) {
+                        OpenNewWindowIcon(tint = LocalContentColor.current)
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                OutlinedTextField(
+                    value = content,
+                    onValueChange = { content = it },
+                    modifier = Modifier.weight(1f).fillMaxWidth()
+                )
+
+                Spacer(Modifier.height(8.dp))
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onDismiss) { Text("Zamknij") }
+                    Spacer(Modifier.width(8.dp))
+                    TextButton(onClick = {
+                        try {
+                            file.writeText(content)
+                            Toast.makeText(context, "Zapisano", Toast.LENGTH_SHORT).show()
+                            onSaved()
+                            onDismiss()
+                        } catch (e: Exception) {
+                            Toast.makeText(context, "Błąd zapisu: ${e.message}", Toast.LENGTH_SHORT).show()
+                        }
+                    }) { Text("Zapisz") }
                 }
             }
-        },
-        text = {
-            OutlinedTextField(
-                value = content,
-                onValueChange = { content = it },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 200.dp, max = 380.dp)
-            )
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                try {
-                    file.writeText(content)
-                    Toast.makeText(context, "Zapisano", Toast.LENGTH_SHORT).show()
-                    onSaved()
-                    onDismiss()
-                } catch (e: Exception) {
-                    Toast.makeText(context, "Błąd zapisu: ${e.message}", Toast.LENGTH_SHORT).show()
-                }
-            }) { Text("Zapisz") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Zamknij") }
         }
-    )
+    }
 }
