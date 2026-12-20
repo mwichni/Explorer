@@ -126,7 +126,6 @@ fun ZipViewerDialog(
                                 if (extracted != null && extracted.exists()) {
                 val cleanName = extracted.name.trim().lowercase()
                 val ext = cleanName.substringAfterLast('.', "")
-                Toast.makeText(context, "DEBUG: name='${extracted.name}' ext='$ext'", Toast.LENGTH_LONG).show()
                 when {
                     ext in setOf("zip", "rar", "7z", "tar", "gz", "iso") -> {
                         archiveStack.add(extracted)
