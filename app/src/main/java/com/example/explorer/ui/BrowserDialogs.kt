@@ -39,6 +39,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+androidx.compose.ui.draw.clipToBounds
 
 @Composable
 fun CreateNewDialog(
@@ -493,29 +494,17 @@ fun ImageViewerDialog(
 
             var swipeAccumulator by remember(currentIndex) { mutableFloatStateOf(0f) }
 
-            Box(
+                        Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
                     .background(Color.Black)
-                    .pointerInput(currentIndex, allImages.size) {
-                        detectTapGestures(
-                            onDoubleTap = {
-                                if (scale > 1f) {
-                                    scale = 1f
-                                    offset = Offset.Zero
-                                } else {
-                                    scale = 2.5f
-                                }
-                            }
-                        )
-                    }
+                    .androidx.compose.ui.draw.clipToBounds()
                     .pointerInput(currentIndex, allImages.size) {
                         detectTransformGestures { _, pan, zoom, _ ->
                             val newScale = (scale * zoom).coerceIn(1f, 5f)
                             scale = newScale
                             if (newScale > 1.02f) {
-                                // Gdy powiększone: przesuwamy kadr wewnątrz obrazu
                                 val maxOffsetX = (size.width * (newScale - 1f)) / 2f
                                 val maxOffsetY = (size.height * (newScale - 1f)) / 2f
                                 offset = Offset(
@@ -524,7 +513,6 @@ fun ImageViewerDialog(
                                 )
                                 swipeAccumulator = 0f
                             } else {
-                                // Gdy 1x: akumulujemy ruch poziomy do zmiany zdjęcia
                                 offset = Offset.Zero
                                 swipeAccumulator += pan.x
                                 if (swipeAccumulator < -140f && currentIndex < allImages.lastIndex) {
