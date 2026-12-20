@@ -368,12 +368,51 @@ fun ImageViewerDialog(
 
     var pageBitmap by remember(currentFile.absolutePath) { mutableStateOf<android.graphics.Bitmap?>(null) }
 
-    LaunchedEffect(currentFile.absolutePath) {
+        LaunchedEffect(currentFile.absolutePath) {
+        pageBitmap = null
         withContext(Dispatchers.IO) {
-            val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
-            pageBitmap = BitmapFactory.decodeFile(currentFile.absolutePath, opts)
+            try {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(currentFile.absolutePath, bounds)
+
+                var sample = 1
+                val maxDim = 1280
+                while ((bounds.outWidth / sample) > maxDim || (bounds.outHeight / sample) > maxDim) {
+                    sample *= 2
+                }
+
+                val opts = BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+                }
+                val rawBmp = BitmapFactory.decodeFile(currentFile.absolutePath, opts)
+                if (rawBmp != null) {
+                    val exif = android.media.ExifInterface(currentFile.absolutePath)
+                    val orientation = exif.getAttributeInt(
+                        android.media.ExifInterface.TAG_ORIENTATION,
+                        android.media.ExifInterface.ORIENTATION_NORMAL
+                    )
+                    val degrees = when (orientation) {
+                        android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                        android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                        android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                        else -> 0f
+                    }
+                    pageBitmap = if (degrees != 0f) {
+                        val matrix = android.graphics.Matrix().apply { postRotate(degrees) }
+                        val rotated = android.graphics.Bitmap.createBitmap(rawBmp, 0, 0, rawBmp.width, rawBmp.height, matrix, true)
+                        if (rotated != rawBmp) rawBmp.recycle()
+                        rotated
+                    } else {
+                        rawBmp
+                    }
+                }
+            } catch (_: Exception) {
+                pageBitmap = null
+            }
         }
     }
+
 
     BackHandler(enabled = true) {
         onDismiss()
