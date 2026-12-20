@@ -465,3 +465,139 @@ fun TextEditorDialog(
         }
     }
 }
+@Composable
+fun ExtractDestinationDialog(
+    initialDir: File,
+    onDismiss: () -> Unit,
+    onConfirmExtract: (File) -> Unit
+) {
+    val context = LocalContext.current
+    val rootDir = remember { android.os.Environment.getExternalStorageDirectory() }
+    var currentDir by remember { mutableStateOf(initialDir) }
+    var subFolders by remember { mutableStateOf<List<File>>(emptyList()) }
+    var showNewFolderInput by remember { mutableStateOf(false) }
+    var newFolderName by remember { mutableStateOf("") }
+    var refreshTrigger by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(currentDir, refreshTrigger) {
+        withContext(Dispatchers.IO) {
+            val dirs = currentDir.listFiles()
+                ?.filter { it.isDirectory && !it.name.startsWith(".") }
+                ?.sortedBy { it.name.lowercase() }
+                ?: emptyList()
+            subFolders = dirs
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column {
+                Text("Wybierz folder docelowy", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = currentDir.absolutePath,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                if (showNewFolderInput) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = newFolderName,
+                            onValueChange = { newFolderName = it },
+                            placeholder = { Text("Nazwa nowego folderu") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        TextButton(
+                            enabled = newFolderName.trim().isNotEmpty(),
+                            onClick = {
+                                val target = File(currentDir, newFolderName.trim())
+                                if (target.mkdirs() || target.exists()) {
+                                    currentDir = target
+                                    newFolderName = ""
+                                    showNewFolderInput = false
+                                    refreshTrigger++
+                                } else {
+                                    Toast.makeText(context, "Nie udało się utworzyć folderu", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        ) { Text("OK") }
+                    }
+                } else {
+                    TextButton(
+                        onClick = { showNewFolderInput = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("+ Utwórz nowy folder tutaj")
+                    }
+                }
+
+                HorizontalDivider()
+
+                androidx.compose.foundation.lazy.LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 160.dp, max = 280.dp)
+                ) {
+                    if (currentDir.absolutePath != rootDir.absolutePath && currentDir.parentFile != null) {
+                        item(key = ".._up") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .androidx.compose.foundation.clickable {
+                                        currentDir.parentFile?.let { currentDir = it }
+                                    }
+                                    .padding(vertical = 10.dp, horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                FolderVectorIcon(modifier = Modifier.size(28.dp))
+                                Spacer(Modifier.width(10.dp))
+                                Text(".. (Katalog nadrzędny)", fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+
+                    items(subFolders.size) { index ->
+                        val folder = subFolders[index]
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .androidx.compose.foundation.clickable { currentDir = folder }
+                                .padding(vertical = 8.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            FolderVectorIcon(modifier = Modifier.size(28.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = folder.name,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onConfirmExtract(currentDir) }) {
+                Text("Wypakuj tutaj")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Anuluj")
+            }
+        }
+    )
+}

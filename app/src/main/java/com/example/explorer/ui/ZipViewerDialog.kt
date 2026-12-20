@@ -235,63 +235,95 @@ fun ZipViewerDialog(
                 HorizontalDivider()
                 Spacer(Modifier.height(8.dp))
 
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                var showExtractDestDialog by remember { mutableStateOf(false) }
+
+                fun startExtractionTo(destFolder: File) {
+                    val hasSelection = selectedEntryNames.isNotEmpty()
+                    val selectionSnapshot = selectedEntryNames.toSet()
+                    isExtracting = true
+
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            try {
+                                destFolder.mkdirs()
+                                val canonicalDest = destFolder.canonicalPath + File.separator
+
+                                if (!hasSelection) {
+                                    if (isSevenZipSupported) {
+                                        Rar5Helper.extractAll(currentArchive) { rawEntryPath ->
+                                            val clean = rawEntryPath.replace('\\', '/').trimStart('/')
+                                            val target = File(destFolder, clean)
+                                            if (!target.canonicalPath.startsWith(canonicalDest)) {
+                                                throw SecurityException("Niebezpieczna ścieżka: $clean")
+                                            }
+                                            target
+                                        }
+                                    } else {
+                                        CompressionUtils.unzipAll(currentArchive, destFolder)
+                                    }
+                                } else {
+                                    val matchingFiles = allEntries.filter { item ->
+                                        !item.isDirectory && selectionSnapshot.any { sel ->
+                                            item.name == sel || item.name.startsWith("$sel/")
+                                        }
+                                    }
+                                    for (item in matchingFiles) {
+                                        val target = File(destFolder, item.name)
+                                        if (!target.canonicalPath.startsWith(canonicalDest)) {
+                                            throw SecurityException("Niebezpieczna ścieżka: ${item.name}")
+                                        }
+                                        target.parentFile?.mkdirs()
+                                        if (isSevenZipSupported) {
+                                            Rar5Helper.extractSingle(currentArchive, item.name, target)
+                                        } else {
+                                            val subCache = File(previewCacheDir, "extract_tmp")
+                                            CompressionUtils.extractSingleZipEntry(currentArchive, item.name, subCache)
+                                                ?.copyTo(target, overwrite = true)
+                                        }
+                                    }
+                                }
+                                Result.success(Unit)
+                            } catch (e: Exception) {
+                                Result.failure(e)
+                            }
+                        }
+                        isExtracting = false
+                        result.onSuccess {
+                            Toast.makeText(context, "Wypakowano do: ${destFolder.name}", Toast.LENGTH_SHORT).show()
+                            onExtracted()
+                            onDismiss()
+                        }.onFailure { err ->
+                            Toast.makeText(context, "Błąd: ${err.message}", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     val hasSelection = selectedEntryNames.isNotEmpty()
                     val extractLabel = if (hasSelection) "Wypakuj zaznaczone (${selectedEntryNames.size})" else "Wypakuj wszystko"
 
                     TextButton(
                         enabled = !isLoading && !isExtracting && errorMsg == null && allEntries.isNotEmpty(),
-                        onClick = {
-                            isExtracting = true
-                            val destFolder = File(file.parentFile, currentArchive.nameWithoutExtension)
-                            val selectionSnapshot = selectedEntryNames.toSet()
-
-                            scope.launch {
-                                val result = withContext(Dispatchers.IO) {
-                                    try {
-                                        destFolder.mkdirs()
-                                        val canonicalDest = destFolder.canonicalPath + File.separator
-
-                                        if (!hasSelection) {
-                                            if (isSevenZipSupported) {
-                                                Rar5Helper.extractAll(currentArchive) { rawEntryPath ->
-                                                    val clean = rawEntryPath.replace('\\', '/').trimStart('/')
-                                                    val target = File(destFolder, clean)
-                                                    if (!target.canonicalPath.startsWith(canonicalDest)) throw SecurityException("Niebezpieczna ścieżka: $clean")
-                                                    target
-                                                }
-                                            } else CompressionUtils.unzipAll(currentArchive, destFolder)
-                                        } else {
-                                            val matchingFiles = allEntries.filter { item ->
-                                                !item.isDirectory && selectionSnapshot.any { sel -> item.name == sel || item.name.startsWith("$sel/") }
-                                            }
-                                            for (item in matchingFiles) {
-                                                val target = File(destFolder, item.name)
-                                                if (!target.canonicalPath.startsWith(canonicalDest)) throw SecurityException("Niebezpieczna ścieżka: ${item.name}")
-                                                target.parentFile?.mkdirs()
-                                                if (isSevenZipSupported) Rar5Helper.extractSingle(currentArchive, item.name, target)
-                                                else {
-                                                    val subCache = File(previewCacheDir, "extract_tmp")
-                                                    CompressionUtils.extractSingleZipEntry(currentArchive, item.name, subCache)?.copyTo(target, overwrite = true)
-                                                }
-                                            }
-                                        }
-                                        Result.success(Unit)
-                                    } catch (e: Exception) {
-                                        Result.failure(e)
-                                    }
-                                }
-                                isExtracting = false
-                                result.onSuccess {
-                                    Toast.makeText(context, "Wypakowano do: ${destFolder.name}", Toast.LENGTH_SHORT).show()
-                                    onExtracted()
-                                    onDismiss()
-                                }.onFailure { err -> Toast.makeText(context, "Błąd: ${err.message}", Toast.LENGTH_LONG).show() }
-                            }
-                        }
+                        onClick = { showExtractDestDialog = true }
                     ) { Text(extractLabel) }
 
                     TextButton(enabled = !isExtracting, onClick = onDismiss) { Text("Zamknij") }
+                }
+
+                if (showExtractDestDialog) {
+                    val defaultDir = file.parentFile ?: android.os.Environment.getExternalStorageDirectory()
+                    ExtractDestinationDialog(
+                        initialDir = defaultDir,
+                        onDismiss = { showExtractDestDialog = false },
+                        onConfirmExtract = { chosenDir ->
+                            showExtractDestDialog = false
+                            startExtractionTo(chosenDir)
+                        }
+                    )
                 }
             }
         }
