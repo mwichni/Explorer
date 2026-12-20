@@ -1,48 +1,48 @@
 package com.example.explorer.ui
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
 import android.graphics.pdf.PdfRenderer
+import android.media.ExifInterface
+import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.zIndex
-import android.graphics.Matrix
-import android.media.ExifInterface
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.foundation.gestures.rememberTransformableState
-import androidx.compose.foundation.gestures.transformable
-import androidx.compose.runtime.saveable.rememberSaveable
 
 @Composable
 fun CreateNewDialog(
@@ -242,7 +242,7 @@ fun PdfViewerDialog(file: File, onDismiss: () -> Unit) {
     val context = LocalContext.current
     var currentPageIndex by remember { mutableIntStateOf(0) }
     var totalPages by remember { mutableIntStateOf(0) }
-    var pageBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var pageBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var isFullScreen by remember { mutableStateOf(false) }
 
@@ -258,10 +258,10 @@ fun PdfViewerDialog(file: File, onDismiss: () -> Unit) {
                 if (totalPages > 0) {
                     val safeIndex = currentPageIndex.coerceIn(0, totalPages - 1)
                     val page = renderer.openPage(safeIndex)
-                    val bmp = android.graphics.Bitmap.createBitmap(
+                    val bmp = Bitmap.createBitmap(
                         page.width * 2,
                         page.height * 2,
-                        android.graphics.Bitmap.Config.ARGB_8888
+                        Bitmap.Config.ARGB_8888
                     )
                     bmp.eraseColor(android.graphics.Color.WHITE)
                     page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
@@ -277,9 +277,9 @@ fun PdfViewerDialog(file: File, onDismiss: () -> Unit) {
         }
     }
 
-    androidx.compose.ui.window.Dialog(
+    Dialog(
         onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = !isFullScreen)
+        properties = DialogProperties(usePlatformDefaultWidth = !isFullScreen)
     ) {
         Surface(
             shape = if (isFullScreen) MaterialTheme.shapes.extraSmall else MaterialTheme.shapes.extraLarge,
@@ -353,8 +353,6 @@ fun PdfViewerDialog(file: File, onDismiss: () -> Unit) {
         }
     }
 }
-
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun ImageViewerDialog(
     file: File? = null,
@@ -372,12 +370,12 @@ fun ImageViewerDialog(
         mutableIntStateOf(allImages.indexOfFirst { it.absolutePath == targetFile.absolutePath }.coerceAtLeast(0))
     }
     val currentFile = allImages.getOrElse(currentIndex) { targetFile }
-    var currentBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var currentBitmap by remember { mutableStateOf<Bitmap?>(null) }
 
     var scale by remember(currentIndex) { mutableFloatStateOf(1f) }
     var offset by remember(currentIndex) { mutableStateOf(Offset.Zero) }
 
-    val transformState = .rememberTransformableState { zoomChange, panChange, _ ->
+    val transformState = rememberTransformableState { zoomChange, panChange, _ ->
         val newScale = (scale * zoomChange).coerceIn(1f, 5f)
         scale = newScale
         if (newScale > 1.01f) {
@@ -401,7 +399,7 @@ fun ImageViewerDialog(
                 }
                 val opts = BitmapFactory.Options().apply {
                     inSampleSize = sample
-                    inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
                 }
                 val decoded = BitmapFactory.decodeFile(path, opts) ?: return@withContext null
 
@@ -418,7 +416,7 @@ fun ImageViewerDialog(
                 }
                 if (degrees != 0f) {
                     val matrix = Matrix().apply { postRotate(degrees) }
-                    val rotated = android.graphics.Bitmap.createBitmap(
+                    val rotated = Bitmap.createBitmap(
                         decoded, 0, 0, decoded.width, decoded.height, matrix, true
                     )
                     if (rotated != decoded) decoded.recycle()
@@ -515,7 +513,7 @@ fun ImageViewerDialog(
                     .fillMaxWidth()
                     .background(Color.Black)
                     .clipToBounds()
-                    .foundation.gestures.transformable(state = transformState)
+                    .transformable(state = transformState)
                     .pointerInput(allImages.size) {
                         detectHorizontalDragGestures(
                             onDragEnd = {
@@ -583,8 +581,6 @@ fun ImageViewerDialog(
         }
     }
 }
-
-
 @Composable
 fun TextEditorDialog(
     file: File,
@@ -604,9 +600,9 @@ fun TextEditorDialog(
         )
     }
 
-    androidx.compose.ui.window.Dialog(
+    Dialog(
         onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = !isFullScreen)
+        properties = DialogProperties(usePlatformDefaultWidth = !isFullScreen)
     ) {
         Surface(
             shape = if (isFullScreen) MaterialTheme.shapes.extraSmall else MaterialTheme.shapes.extraLarge,
@@ -663,7 +659,7 @@ fun ExtractDestinationDialog(
     onConfirmExtract: (File) -> Unit
 ) {
     val context = LocalContext.current
-    val rootDir = remember { android.os.Environment.getExternalStorageDirectory() }
+    val rootDir = remember { Environment.getExternalStorageDirectory() }
     var currentDir by remember { mutableStateOf(initialDir) }
     var subFolders by remember { mutableStateOf<List<File>>(emptyList()) }
     var showNewFolderInput by remember { mutableStateOf(false) }
@@ -736,7 +732,7 @@ fun ExtractDestinationDialog(
 
                 HorizontalDivider()
 
-                androidx.compose.foundation.lazy.LazyColumn(
+                LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 160.dp, max = 280.dp)
