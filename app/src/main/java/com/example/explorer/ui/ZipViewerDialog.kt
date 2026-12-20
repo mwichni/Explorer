@@ -46,6 +46,7 @@ fun ZipViewerDialog(
     var innerPdfFile by remember { mutableStateOf<File?>(null) }
     var innerImageFile by remember { mutableStateOf<File?>(null) }
     var innerTextFile by remember { mutableStateOf<File?>(null) }
+    var innerArchiveFile by remember { mutableStateOf<File?>(null) }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -422,4 +423,10 @@ fun ZipViewerDialog(
     innerTextFile?.let { txt ->
         TextEditorDialog(file = txt, onDismiss = { innerTextFile = null })
     }
+    innerArchiveFile?.let { archive ->
+    ZipViewerDialog(
+        file = archive,
+        onDismiss = { innerArchiveFile = null }
+    )
+}
 }
