@@ -305,11 +305,11 @@ fun MainBrowserScreen(
                                         .fillMaxWidth(),
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
-                                    if (item.isDirectory) {
-                                        FolderVectorIcon(modifier = Modifier.size(40.dp))
-                                    } else {
-                                        FileVectorIcon(fileName = item.name, modifier = Modifier.size(40.dp))
-                                    }
+                                    FileThumbnailOrIcon(
+                                        file = File(itemPath),
+                                        isDirectory = item.isDirectory,
+                                        modifier = Modifier.size(48.dp)
+                                    )
                                     Spacer(Modifier.height(6.dp))
                                     Text(
                                         text = item.name,
@@ -361,11 +361,11 @@ fun MainBrowserScreen(
                                 .padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (item.isDirectory) {
-                                FolderVectorIcon(modifier = Modifier.size(38.dp))
-                            } else {
-                                FileVectorIcon(fileName = item.name, modifier = Modifier.size(38.dp))
-                            }
+                            FileThumbnailOrIcon(
+                                file = File(itemPath),
+                                isDirectory = item.isDirectory,
+                                modifier = Modifier.size(38.dp)
+                            )
 
                             Spacer(Modifier.width(14.dp))
 
