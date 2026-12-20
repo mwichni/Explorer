@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,11 +69,23 @@ fun MainBrowserScreen(
     var archiveFilePathToView by rememberSaveable { mutableStateOf<String?>(null) }
     var refreshTrigger by remember { mutableIntStateOf(0) }
 
-     { mutableStateListOf() }
+    val savedTabEntries = rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+    val openDocTabs = remember {
+        mutableStateListOf<DocumentTab>().apply {
+            savedTabEntries.value.forEach { entry ->
+                val isPdf = entry.startsWith("P|")
+                val path = entry.substringAfter("|")
+                val f = File(path)
+                if (f.exists()) add(DocumentTab(file = f, isPdf = isPdf))
+            }
+        }
+    }
+    LaunchedEffect(openDocTabs.size) {
+        savedTabEntries.value = openDocTabs.map { "${if (it.isPdf) "P" else "T"}|${it.file.absolutePath}" }
+    }
 
     var activeDocTabIndex by rememberSaveable { mutableIntStateOf(0) }
     var isDocTabsVisible by rememberSaveable { mutableStateOf(false) }
-
     fun openDocumentInTab(file: File, isPdf: Boolean) {
         val existingIdx = openDocTabs.indexOfFirst { it.file.absolutePath == file.absolutePath }
         if (existingIdx != -1) {
@@ -219,7 +230,6 @@ fun MainBrowserScreen(
                             }
                         }
                     }
-
                     if (selectedPaths.isNotEmpty()) {
                         SelectionActionBar(
                             selectedCount = selectedPaths.size,
@@ -456,3 +466,121 @@ fun MainBrowserScreen(
                 }
             }
         }
+        showCreateDialog?.let { isDir ->
+            CreateNewDialog(
+                isDirectory = isDir,
+                onDismiss = { showCreateDialog = null },
+                onConfirm = { name ->
+                    val target = File(currentDir, name)
+                    val created = if (isDir) target.mkdirs() else target.createNewFile()
+                    showCreateDialog = null
+                    if (created) refreshTrigger++
+                    else Toast.makeText(context, "Nie udało się utworzyć", Toast.LENGTH_SHORT).show()
+                }
+            )
+        }
+
+        renameTargetPath?.let { path ->
+            val file = File(path)
+            RenameDialog(
+                currentName = file.name,
+                onDismiss = { renameTargetPath = null },
+                onConfirm = { newName ->
+                    val dest = File(file.parentFile, newName)
+                    val ok = file.renameTo(dest)
+                    renameTargetPath = null
+                    if (ok) refreshTrigger++
+                    else Toast.makeText(context, "Błąd zmiany nazwy", Toast.LENGTH_SHORT).show()
+                }
+            )
+        }
+
+        propertiesTargetPath?.let { path ->
+            FilePropertiesDialog(
+                file = File(path),
+                onDismiss = { propertiesTargetPath = null }
+            )
+        }
+
+        if (showDeleteConfirm) {
+            DeleteConfirmDialog(
+                count = selectedPaths.size,
+                onDismiss = { showDeleteConfirm = false },
+                onConfirm = {
+                    val toDelete = selectedPaths.map { File(it) }
+                    showDeleteConfirm = false
+                    selectedPaths = emptySet()
+                    scope.launch(Dispatchers.IO) {
+                        toDelete.forEach { it.deleteRecursively() }
+                        withContext(Dispatchers.Main) {
+                            refreshTrigger++
+                            Toast.makeText(context, "Usunięto", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            )
+        }
+
+        if (showCompressDialog) {
+            val defaultName = if (selectedPaths.size == 1) File(selectedPaths.first()).nameWithoutExtension else "Archiwum"
+            CompressZipDialog(
+                defaultArchiveName = defaultName,
+                onDismiss = { showCompressDialog = false },
+                onConfirm = { zipName ->
+                    val filesToZip = selectedPaths.map { File(it) }
+                    val destZip = File(currentDir, zipName)
+                    showCompressDialog = false
+                    selectedPaths = emptySet()
+                    scope.launch(Dispatchers.IO) {
+                        CompressionUtils.zipFiles(filesToZip, destZip)
+                        withContext(Dispatchers.Main) {
+                            refreshTrigger++
+                            Toast.makeText(context, "Utworzono $zipName", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            )
+        }
+
+        if (isDocTabsVisible && openDocTabs.isNotEmpty()) {
+            DocumentTabsDialog(
+                tabs = openDocTabs,
+                activeIndex = activeDocTabIndex,
+                onSelectTab = { activeDocTabIndex = it },
+                onCloseTab = { indexToClose ->
+                    if (indexToClose in openDocTabs.indices) {
+                        openDocTabs.removeAt(indexToClose)
+                        if (openDocTabs.isEmpty()) {
+                            isDocTabsVisible = false
+                        } else {
+                            activeDocTabIndex = activeDocTabIndex.coerceAtMost(openDocTabs.lastIndex)
+                        }
+                    }
+                },
+                onMinimize = { isDocTabsVisible = false },
+                onSaved = { refreshTrigger++ }
+            )
+        }
+
+        imageFilePathToView?.let { path ->
+            val folderImages = remember(fileList) {
+                fileList
+                    .filter { !it.isDirectory && isImageFile(it.name) }
+                    .mapNotNull { it.uri.path?.let { p -> File(p) } }
+            }
+            ImageViewerDialog(
+                initialFile = File(path),
+                imageFiles = folderImages,
+                onDismiss = { imageFilePathToView = null }
+            )
+        }
+
+        archiveFilePathToView?.let { path ->
+            ZipViewerDialog(
+                file = File(path),
+                onDismiss = { archiveFilePathToView = null },
+                onExtracted = { refreshTrigger++ }
+            )
+        }
+    }
+}
