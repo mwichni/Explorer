@@ -221,16 +221,25 @@ fun SelectionActionBar(
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onSelectAll) {
-                    SelectAllIcon(tint = LocalContentColor.current)
+                    Icon(Icons.Default.Done, contentDescription = "Zaznacz wszystko")
                 }
-                IconButton(onClick = onCopySelected) {
-                    CopyIcon(tint = LocalContentColor.current)
+                TextButton(
+                    onClick = onCopySelected,
+                    contentPadding = PaddingValues(horizontal = 6.dp)
+                ) {
+                    Text("Kopiuj", style = MaterialTheme.typography.labelMedium)
                 }
-                IconButton(onClick = onCutSelected) {
-                    CutIcon(tint = LocalContentColor.current)
+                TextButton(
+                    onClick = onCutSelected,
+                    contentPadding = PaddingValues(horizontal = 6.dp)
+                ) {
+                    Text("Wytnij", style = MaterialTheme.typography.labelMedium)
                 }
-                IconButton(onClick = onCompressSelected) {
-                    ZipArchiveIcon(tint = LocalContentColor.current)
+                TextButton(
+                    onClick = onCompressSelected,
+                    contentPadding = PaddingValues(horizontal = 6.dp)
+                ) {
+                    Text("ZIP", style = MaterialTheme.typography.labelMedium)
                 }
                 IconButton(onClick = onDeleteSelected) {
                     Icon(Icons.Default.Delete, contentDescription = "Usuń", tint = MaterialTheme.colorScheme.error)

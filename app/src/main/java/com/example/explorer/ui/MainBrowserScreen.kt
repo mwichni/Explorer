@@ -257,10 +257,7 @@ fun MainBrowserScreen(
                                 selectedPaths.firstOrNull()?.let { propertiesTargetPath = it }
                                 selectedPaths = emptySet()
                             },
-                            onOpenNewWindowSingle = {
-                                selectedPaths.firstOrNull()?.let { openInNewWindow(context, File(it)) }
-                                selectedPaths = emptySet()
-                            },                 onOpenNewWindowSingle = {
+                      onOpenNewWindowSingle = {
                                 selectedPaths.firstOrNull()?.let { openInNewWindow(context, File(it)) }
                                 selectedPaths = emptySet()
                             },
