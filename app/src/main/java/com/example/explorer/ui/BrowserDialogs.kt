@@ -32,6 +32,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
 
 @Composable
 fun CreateNewDialog(
@@ -405,7 +406,7 @@ fun ImageViewerDialog(
 
     Surface(
         color = Color.Black,
-        modifier = Modifier.fillMaxSize().androidx.compose.ui.zIndex(10f)
+        modifier = Modifier.fillMaxSize().zIndex(10f)
     ) {
         Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
             Row(
