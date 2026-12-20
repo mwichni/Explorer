@@ -25,7 +25,13 @@ import java.util.Date
 import java.util.Locale
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 
 @Composable
 fun CreateNewDialog(
@@ -369,13 +375,13 @@ fun ImageViewerDialog(
         }
     }
 
-    androidx.activity.compose.BackHandler(enabled = true) {
+    BackHandler(enabled = true) {
         onDismiss()
     }
 
-    androidx.compose.ui.window.Dialog(
+    Dialog(
         onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = !isFullScreen)
+        properties = DialogProperties(usePlatformDefaultWidth = !isFullScreen)
     ) {
         Surface(
             shape = if (isFullScreen) MaterialTheme.shapes.extraSmall else MaterialTheme.shapes.extraLarge,
@@ -419,8 +425,8 @@ fun ImageViewerDialog(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .background(Color.Black, androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
-                        .androidx.compose.ui.input.                        .pointerInput(currentIndex, allImages.size) {
+                        .background(Color.Black, RoundedCornerShape(8.dp))
+                        .pointerInput(currentIndex, allImages.size) {
                             detectHorizontalDragGestures(
                                 onDragEnd = {
                                     if (dragOffset < -60f && currentIndex < allImages.lastIndex) {
@@ -437,14 +443,13 @@ fun ImageViewerDialog(
                                 }
                             )
                         },
-
                     contentAlignment = Alignment.Center
                 ) {
                     if (pageBitmap != null) {
                         Image(
                             bitmap = pageBitmap!!.asImageBitmap(),
                             contentDescription = currentFile.name,
-                            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                            contentScale = ContentScale.Fit,
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
@@ -477,6 +482,7 @@ fun ImageViewerDialog(
         }
     }
 }
+
 
 
 @Composable
