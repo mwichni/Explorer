@@ -247,6 +247,14 @@ fun SelectionActionBar(
                             text = { Text("Zmień nazwę") },
                             onClick = { moreMenu = false; onRenameSingle() }
                         )
+                                            DropdownMenuItem(
+                        text = { Text("Dodaj skrót do ekranu głównego") },
+                        leadingIcon = { Icon(Icons.Default.Star, contentDescription = null) },
+                        onClick = {
+                            moreMenuExpanded = false
+                            onCreateShortcutSingle()
+                        }
+                    )
                         DropdownMenuItem(
                             text = { Text("Właściwości") },
                             onClick = { moreMenu = false; onPropertiesSingle() }

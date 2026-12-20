@@ -261,6 +261,17 @@ fun MainBrowserScreen(
                                 selectedPaths.firstOrNull()?.let { openInNewWindow(context, File(it)) }
                                 selectedPaths = emptySet()
                             }
+                                                  onOpenNewWindowSingle = {
+                                selectedPaths.firstOrNull()?.let { openInNewWindow(context, File(it)) }
+                                selectedPaths = emptySet()
+                            },
+                            onCreateShortcutSingle = {
+                                selectedPaths.firstOrNull()?.let { path ->
+                                    com.example.explorer.utils.ShortcutHelper.pinShortcutToHomeScreen(context, File(path))
+                                }
+                                selectedPaths = emptySet()
+                            }
+
                         )
                     }
 
