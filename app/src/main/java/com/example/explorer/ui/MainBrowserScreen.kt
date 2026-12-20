@@ -70,20 +70,7 @@ fun MainBrowserScreen(
     var archiveFilePathToView by rememberSaveable { mutableStateOf<String?>(null) }
     var refreshTrigger by remember { mutableIntStateOf(0) }
 
-    val savedTabEntries = rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
-    val openDocTabs = remember {
-        mutableStateListOf<DocumentTab>().apply {
-            savedTabEntries.value.forEach { entry ->
-                val isPdf = entry.startsWith("P|")
-                val path = entry.substringAfter("|")
-                val f = File(path)
-                if (f.exists()) add(DocumentTab(file = f, isPdf = isPdf))
-            }
-        }
-    }
-    LaunchedEffect(openDocTabs.size) {
-        savedTabEntries.value = openDocTabs.map { "${if (it.isPdf) "P" else "T"}|${it.file.absolutePath}" }
-    } { mutableStateListOf() }
+     { mutableStateListOf() }
 
     var activeDocTabIndex by rememberSaveable { mutableIntStateOf(0) }
     var isDocTabsVisible by rememberSaveable { mutableStateOf(false) }
