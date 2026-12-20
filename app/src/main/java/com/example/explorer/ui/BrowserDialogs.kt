@@ -24,6 +24,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 
 @Composable
 fun CreateNewDialog(
@@ -418,8 +420,8 @@ fun ImageViewerDialog(
                         .weight(1f)
                         .fillMaxWidth()
                         .background(Color.Black, androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
-                        .androidx.compose.ui.input.pointer.pointerInput(currentIndex, allImages.size) {
-                            androidx.compose.foundation.gestures.detectHorizontalDragGestures(
+                        .androidx.compose.ui.input.                        .pointerInput(currentIndex, allImages.size) {
+                            detectHorizontalDragGestures(
                                 onDragEnd = {
                                     if (dragOffset < -60f && currentIndex < allImages.lastIndex) {
                                         currentIndex++
@@ -435,6 +437,7 @@ fun ImageViewerDialog(
                                 }
                             )
                         },
+
                     contentAlignment = Alignment.Center
                 ) {
                     if (pageBitmap != null) {
