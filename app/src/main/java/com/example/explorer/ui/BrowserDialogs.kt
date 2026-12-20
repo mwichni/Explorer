@@ -362,18 +362,40 @@ fun ImageViewerDialog(
 ) {
     val context = LocalContext.current
     val targetFile = initialFile ?: file ?: return
-    val allImages = remember(targetFile.absolutePath) {
-        val valid = imageFiles.filter { it.exists() && it.isFile }
-        if (valid.any { it.absolutePath == targetFile.absolutePath }) valid else listOf(targetFile)
+
+    var allImages by remember(targetFile.parent) {
+        val initialValid = imageFiles.filter { it.exists() && it.isFile }
+        mutableStateOf(
+            if (initialValid.any { it.absolutePath == targetFile.absolutePath }) initialValid
+            else listOf(targetFile)
+        )
     }
-    var currentIndex by rememberSaveable(targetFile.absolutePath) {
-        mutableIntStateOf(allImages.indexOfFirst { it.absolutePath == targetFile.absolutePath }.coerceAtLeast(0))
+
+    LaunchedEffect(targetFile.parent) {
+        if (allImages.size <= 1) {
+            val loadedList = withContext(Dispatchers.IO) {
+                targetFile.parentFile?.listFiles()
+                    ?.filter { it.isFile && isImageFile(it.name) }
+                    ?.sortedBy { it.name.lowercase() }
+                    ?: listOf(targetFile)
+            }
+            if (loadedList.isNotEmpty()) {
+                allImages = loadedList
+            }
+        }
     }
-    val currentFile = allImages.getOrElse(currentIndex) { targetFile }
+
+    var currentPath by rememberSaveable(targetFile.absolutePath) {
+        mutableStateOf(targetFile.absolutePath)
+    }
+    val currentIndex = remember(allImages, currentPath) {
+        allImages.indexOfFirst { it.absolutePath == currentPath }.coerceAtLeast(0)
+    }
+    val currentFile = allImages.getOrElse(currentIndex) { File(currentPath) }
     var currentBitmap by remember { mutableStateOf<Bitmap?>(null) }
 
-    var scale by remember(currentIndex) { mutableFloatStateOf(1f) }
-    var offset by remember(currentIndex) { mutableStateOf(Offset.Zero) }
+    var scale by remember(currentPath) { mutableFloatStateOf(1f) }
+    var offset by remember(currentPath) { mutableStateOf(Offset.Zero) }
 
     val transformState = rememberTransformableState { zoomChange, panChange, _ ->
         val newScale = (scale * zoomChange).coerceIn(1f, 5f)
@@ -444,143 +466,153 @@ fun ImageViewerDialog(
             } catch (_: Throwable) {}
         }
     }
-
-    BackHandler(enabled = true) {
-        if (scale > 1.05f) {
-            scale = 1f
-            offset = Offset.Zero
-        } else {
-            onDismiss()
-        }
-    }
-
-    Surface(
-        color = Color.Black,
-        modifier = Modifier
-            .fillMaxSize()
-            .zIndex(10f)
+    Dialog(
+        onDismissRequest = {
+            if (scale > 1.05f) {
+                scale = 1f
+                offset = Offset.Zero
+            } else {
+                onDismiss()
+            }
+        },
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(12.dp)
+        Surface(
+            color = Color.Black,
+            modifier = Modifier.fillMaxSize()
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = currentFile.name,
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    val infoLine = buildString {
-                        if (allImages.size > 1) append("Zdjęcie ${currentIndex + 1} z ${allImages.size}")
-                        if (scale > 1.05f) {
-                            if (isNotEmpty()) append(" • ")
-                            append("Zoom ${String.format(Locale.US, "%.1fx", scale)}")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = currentFile.name,
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        val infoLine = buildString {
+                            if (allImages.size > 1) append("Zdjęcie ${currentIndex + 1} z ${allImages.size}")
+                            if (scale > 1.05f) {
+                                if (isNotEmpty()) append(" • ")
+                                append("Zoom ${String.format(Locale.US, "%.1fx", scale)}")
+                            }
+                        }
+                        if (infoLine.isNotEmpty()) {
+                            Text(
+                                text = infoLine,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.LightGray
+                            )
                         }
                     }
-                    if (infoLine.isNotEmpty()) {
-                        Text(
-                            text = infoLine,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.LightGray
-                        )
+                    if (scale > 1.05f) {
+                        TextButton(onClick = { scale = 1f; offset = Offset.Zero }) {
+                            Text("1:1", color = Color.White)
+                        }
+                    }
+                    IconButton(onClick = { openInNewWindow(context, currentFile); onDismiss() }) {
+                        OpenNewWindowIcon(tint = Color.White)
                     }
                 }
-                if (scale > 1.05f) {
-                    TextButton(onClick = { scale = 1f; offset = Offset.Zero }) {
-                        Text("1:1", color = Color.White)
-                    }
-                }
-                IconButton(onClick = { openInNewWindow(context, currentFile); onDismiss() }) {
-                    OpenNewWindowIcon(tint = Color.White)
-                }
-            }
 
-            var dragOffset by remember { mutableFloatStateOf(0f) }
+                var dragOffset by remember { mutableFloatStateOf(0f) }
 
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .background(Color.Black)
-                    .clipToBounds()
-                    .transformable(state = transformState)
-                    .pointerInput(allImages.size) {
-                        detectHorizontalDragGestures(
-                            onDragEnd = {
-                                if (scale <= 1.05f) {
-                                    if (dragOffset < -60f && currentIndex < allImages.lastIndex) {
-                                        currentIndex++
-                                    } else if (dragOffset > 60f && currentIndex > 0) {
-                                        currentIndex--
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .background(Color.Black)
+                        .clipToBounds()
+                        .transformable(state = transformState)
+                        .pointerInput(allImages.size, currentIndex) {
+                            detectHorizontalDragGestures(
+                                onDragEnd = {
+                                    if (scale <= 1.05f) {
+                                        if (dragOffset < -60f && currentIndex < allImages.lastIndex) {
+                                            currentPath = allImages[currentIndex + 1].absolutePath
+                                        } else if (dragOffset > 60f && currentIndex > 0) {
+                                            currentPath = allImages[currentIndex - 1].absolutePath
+                                        }
+                                    }
+                                    dragOffset = 0f
+                                },
+                                onDragCancel = { dragOffset = 0f },
+                                onHorizontalDrag = { change, dragAmount ->
+                                    if (scale <= 1.05f) {
+                                        change.consume()
+                                        dragOffset += dragAmount
                                     }
                                 }
-                                dragOffset = 0f
-                            },
-                            onDragCancel = { dragOffset = 0f },
-                            onHorizontalDrag = { change, dragAmount ->
-                                if (scale <= 1.05f) {
-                                    change.consume()
-                                    dragOffset += dragAmount
-                                }
-                            }
-                        )
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                val bmp = currentBitmap
-                if (bmp != null && !bmp.isRecycled) {
-                    Image(
-                        bitmap = bmp.asImageBitmap(),
-                        contentDescription = currentFile.name,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer(
-                                scaleX = scale,
-                                scaleY = scale,
-                                translationX = offset.x,
-                                translationY = offset.y
                             )
-                    )
-                } else {
-                    CircularProgressIndicator(color = Color.White)
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (allImages.size > 1) {
-                    Row {
-                        TextButton(enabled = currentIndex > 0, onClick = { currentIndex-- }) {
-                            Text("< Poprzednie", color = if (currentIndex > 0) Color.White else Color.Gray)
-                        }
-                        TextButton(enabled = currentIndex < allImages.lastIndex, onClick = { currentIndex++ }) {
-                            Text("Następne >", color = if (currentIndex < allImages.lastIndex) Color.White else Color.Gray)
-                        }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    val bmp = currentBitmap
+                    if (bmp != null && !bmp.isRecycled) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = currentFile.name,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer(
+                                    scaleX = scale,
+                                    scaleY = scale,
+                                    translationX = offset.x,
+                                    translationY = offset.y
+                                )
+                        )
+                    } else {
+                        CircularProgressIndicator(color = Color.White)
                     }
-                } else {
-                    Spacer(Modifier.width(1.dp))
                 }
-                TextButton(onClick = onDismiss) {
-                    Text("Zamknij", color = Color.White)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (allImages.size > 1) {
+                        Row {
+                            TextButton(
+                                enabled = currentIndex > 0,
+                                onClick = { currentPath = allImages[currentIndex - 1].absolutePath }
+                            ) {
+                                Text("< Poprzednie", color = if (currentIndex > 0) Color.White else Color.Gray)
+                            }
+                            TextButton(
+                                enabled = currentIndex < allImages.lastIndex,
+                                onClick = { currentPath = allImages[currentIndex + 1].absolutePath }
+                            ) {
+                                Text("Następne >", color = if (currentIndex < allImages.lastIndex) Color.White else Color.Gray)
+                            }
+                        }
+                    } else {
+                        Spacer(Modifier.width(1.dp))
+                    }
+                    TextButton(onClick = onDismiss) {
+                        Text("Zamknij", color = Color.White)
+                    }
                 }
             }
         }
     }
 }
+
 @Composable
 fun TextEditorDialog(
     file: File,
