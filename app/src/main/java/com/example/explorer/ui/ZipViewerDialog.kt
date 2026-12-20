@@ -123,17 +123,20 @@ fun ZipViewerDialog(
                 }
             }
             isExtracting = false
-            if (extracted != null && extracted.exists()) {
-                val ext = extracted.extension.lowercase()
+                        if (extracted != null && extracted.exists()) {
+                val cleanName = extracted.name.trim().lowercase()
+                val ext = cleanName.substringAfterLast('.', "")
                 when {
-                    CompressionUtils.isArchiveFile(extracted.name) -> archiveStack.add(extracted)
+                    ext in setOf("zip", "rar", "7z", "tar", "gz", "iso") -> {
+                        archiveStack.add(extracted)
+                    }
                     ext == "pdf" -> innerPdfFile = extracted
-                    isImageFile(extracted.name) -> innerImageFile = extracted
-                    isTextFile(extracted.name) || ext.isEmpty() -> innerTextFile = extracted
+                    isImageFile(cleanName) -> innerImageFile = extracted
+                    isTextFile(cleanName) || ext.isEmpty() -> innerTextFile = extracted
                     else -> openFileWith(context, extracted)
                 }
             } else {
-                Toast.makeText(context, "Nie udało się wypakować pliku z archiwum", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Nie udało się wypakować: ${entry.name}", Toast.LENGTH_LONG).show()
             }
         }
     }
