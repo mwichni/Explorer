@@ -1,14 +1,14 @@
 package com.example.explorer.utils
 
-import com.github.stephenc.java.iso.ISO9660RootDirectory
-import com.github.stephenc.java.iso.ISO9660Directory
-import com.github.stephenc.java.iso.ISO9660File
-import com.github.stephenc.java.iso.CreateISO
-import com.github.stephenc.java.iso.ISOImageFileHandler
-import com.github.stephenc.java.iso.eltorito.impl.ElToritoConfig
-import com.github.stephenc.java.iso.joliet.impl.JolietConfig
-import com.github.stephenc.java.iso.rockridge.impl.RockRidgeConfig
-import com.github.stephenc.java.iso.iso9660.impl.ISO9660Config
+import de.tu_darmstadt.informatik.rbg.hatlak.eltorito.impl.ElToritoConfig
+import de.tu_darmstadt.informatik.rbg.hatlak.iso9660.ISO9660Directory
+import de.tu_darmstadt.informatik.rbg.hatlak.iso9660.ISO9660File
+import de.tu_darmstadt.informatik.rbg.hatlak.iso9660.ISO9660RootDirectory
+import de.tu_darmstadt.informatik.rbg.hatlak.iso9660.impl.CreateISO
+import de.tu_darmstadt.informatik.rbg.hatlak.iso9660.impl.ISO9660Config
+import de.tu_darmstadt.informatik.rbg.hatlak.iso9660.impl.ISOImageFileHandler
+import de.tu_darmstadt.informatik.rbg.hatlak.joliet.impl.JolietConfig
+import de.tu_darmstadt.informatik.rbg.hatlak.rockridge.impl.RockRidgeConfig
 import kotlinx.coroutines.CancellationException
 import net.lingala.zip4j.model.ZipParameters
 import net.lingala.zip4j.model.enums.EncryptionMethod
