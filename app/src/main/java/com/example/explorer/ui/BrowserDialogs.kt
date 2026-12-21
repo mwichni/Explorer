@@ -204,49 +204,89 @@ private fun PropertyRow(label: String, value: String) {
 fun CompressZipDialog(
     defaultArchiveName: String,
     onDismiss: () -> Unit,
-    onConfirm: (zipName: String, password: String?) -> Unit
+    onConfirm: (fileName: String, format: com.example.explorer.utils.ArchiveFormat, password: String?) -> Unit
 ) {
-    var archiveName by remember { mutableStateOf(defaultArchiveName) }
+    var selectedFormat by remember { mutableStateOf(com.example.explorer.utils.ArchiveFormat.ZIP) }
+    var baseName by remember { mutableStateOf(defaultArchiveName) }
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Kompresuj do ZIP") },
+        title = { Text("Utwórz archiwum") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Format archiwum:",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    com.example.explorer.utils.ArchiveFormat.entries.forEach { format ->
+                        FilterChip(
+                            selected = selectedFormat == format,
+                            onClick = { selectedFormat = format },
+                            label = {
+                                Text(
+                                    text = format.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (selectedFormat == format) FontWeight.Bold else FontWeight.Normal
+                                )
+                            }
+                        )
+                    }
+                }
+
                 OutlinedTextField(
-                    value = archiveName,
-                    onValueChange = { archiveName = it },
-                    label = { Text("Nazwa archiwum (.zip)") },
+                    value = baseName,
+                    onValueChange = { baseName = it },
+                    label = { Text("Nazwa archiwum (${selectedFormat.extension})") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    label = { Text("Hasło (opcjonalnie)") },
-                    singleLine = true,
-                    visualTransformation = if (showPassword) {
-                        androidx.compose.ui.text.input.VisualTransformation.None
-                    } else {
-                        androidx.compose.ui.text.input.PasswordVisualTransformation()
-                    },
-                    trailingIcon = {
-                        TextButton(onClick = { showPassword = !showPassword }) {
-                            Text(
-                                text = if (showPassword) "Ukryj" else "Pokaż",
-                                style = MaterialTheme.typography.labelSmall
-                            )
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (password.isNotEmpty()) {
+
+                if (selectedFormat == com.example.explorer.utils.ArchiveFormat.ZIP) {
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = { Text("Hasło (opcjonalnie)") },
+                        singleLine = true,
+                        visualTransformation = if (showPassword) {
+                            androidx.compose.ui.text.input.VisualTransformation.None
+                        } else {
+                            androidx.compose.ui.text.input.PasswordVisualTransformation()
+                        },
+                        trailingIcon = {
+                            TextButton(onClick = { showPassword = !showPassword }) {
+                                Text(
+                                    text = if (showPassword) "Ukryj" else "Pokaż",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (password.isNotEmpty()) {
+                        Text(
+                            text = "Szyfrowanie AES-256 aktywne",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                } else {
                     Text(
-                        text = "Szyfrowanie AES-256 aktywne",
+                        text = when (selectedFormat) {
+                            com.example.explorer.utils.ArchiveFormat.SEVEN_Z -> "Wysoka kompresja LZMA2 (.7z)"
+                            com.example.explorer.utils.ArchiveFormat.TAR_GZ -> "Archiwum uniksowe GZIP (.tar.gz)"
+                            com.example.explorer.utils.ArchiveFormat.ISO -> "Obraz płyty ISO-9660 + Joliet (.iso)"
+                            else -> ""
+                        },
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -254,15 +294,24 @@ fun CompressZipDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    val trimmed = archiveName.trim()
+                    val trimmed = baseName.trim()
                     if (trimmed.isNotEmpty()) {
-                        val finalName = if (trimmed.endsWith(".zip", ignoreCase = true)) trimmed else "$trimmed.zip"
-                        val passToUse = password.ifEmpty { null }
-                        onConfirm(finalName, passToUse)
+                        val cleanBase = trimmed
+                            .removeSuffix(".zip")
+                            .removeSuffix(".7z")
+                            .removeSuffix(".tar.gz")
+                            .removeSuffix(".iso")
+                        val finalName = "$cleanBase${selectedFormat.extension}"
+                        val passToUse = if (selectedFormat == com.example.explorer.utils.ArchiveFormat.ZIP) {
+                            password.ifEmpty { null }
+                        } else {
+                            null
+                        }
+                        onConfirm(finalName, selectedFormat, passToUse)
                     }
                 },
-                enabled = archiveName.trim().isNotEmpty()
-            ) { Text("Kompresuj") }
+                enabled = baseName.trim().isNotEmpty()
+            ) { Text("Utwórz") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Anuluj") }

@@ -69,5 +69,7 @@ dependencies {
     implementation("org.videolan.android:libvlc-all:3.6.0")
     // Tworzenie zaszyfrowanych archiwów ZIP (AES-256)
     implementation("net.lingala.zip4j:zip4j:2.11.5")
+    // Tworzenie obrazów ISO-9660 / Joliet
+    implementation("com.github.stephenc.java-iso-tools:iso9660-writer:2.0.1")
 
 }

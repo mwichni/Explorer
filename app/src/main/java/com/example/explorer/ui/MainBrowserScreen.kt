@@ -535,23 +535,32 @@ fun MainBrowserScreen(
             CompressZipDialog(
                 defaultArchiveName = defaultName,
                 onDismiss = { showCompressDialog = false },
-                onConfirm = { zipName, zipPassword ->
-                    val filesToZip = selectedPaths.map { File(it) }
-                    val destZip = File(currentDir, zipName)
+                onConfirm = { archiveFileName, selectedFormat, zipPassword ->
+                    val filesToPack = selectedPaths.map { File(it) }
+                    val destArchive = File(currentDir, archiveFileName)
                     showCompressDialog = false
                     selectedPaths = emptySet()
                     scope.launch(Dispatchers.IO) {
-                        CompressionUtils.zipFiles(filesToZip, destZip, zipPassword)
-                        withContext(Dispatchers.Main) {
-                            refreshTrigger++
-                            val msg = if (zipPassword != null) "Utworzono zaszyfrowane $zipName" else "Utworzono $zipName"
-                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        try {
+                            CompressionUtils.createArchive(
+                                sources = filesToPack,
+                                destinationFile = destArchive,
+                                format = selectedFormat,
+                                password = zipPassword
+                            )
+                            withContext(Dispatchers.Main) {
+                                refreshTrigger++
+                                Toast.makeText(context, "Utworzono $archiveFileName", Toast.LENGTH_SHORT).show()
+                            }
+                        } catch (e: Exception) {
+                            withContext(Dispatchers.Main) {
+                                Toast.makeText(context, "Błąd kompresji: ${e.message}", Toast.LENGTH_LONG).show()
+                            }
                         }
                     }
                 }
             )
         }
-
 
         if (isDocTabsVisible && openDocTabs.isNotEmpty()) {
             DocumentTabsDialog(

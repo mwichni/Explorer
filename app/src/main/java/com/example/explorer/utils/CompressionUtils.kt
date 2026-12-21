@@ -1,8 +1,22 @@
 package com.example.explorer.utils
 
+import com.github.stephenc.java.iso.ISO9660RootDirectory
+import com.github.stephenc.java.iso.ISO9660Directory
+import com.github.stephenc.java.iso.ISO9660File
+import com.github.stephenc.java.iso.CreateISO
+import com.github.stephenc.java.iso.ISOImageFileHandler
+import com.github.stephenc.java.iso.eltorito.impl.ElToritoConfig
+import com.github.stephenc.java.iso.joliet.impl.JolietConfig
+import com.github.stephenc.java.iso.rockridge.impl.RockRidgeConfig
+import com.github.stephenc.java.iso.iso9660.impl.ISO9660Config
 import kotlinx.coroutines.CancellationException
 import net.lingala.zip4j.model.ZipParameters
 import net.lingala.zip4j.model.enums.EncryptionMethod
+import org.apache.commons.compress.archivers.sevenz.SevenZMethod
+import org.apache.commons.compress.archivers.sevenz.SevenZOutputFile
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry
+import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
+import org.apache.commons.compress.compressors.gzip.GzipCompressorOutputStream
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
@@ -19,13 +33,38 @@ data class ArchiveEntryItem(
     val size: Long
 )
 
+enum class ArchiveFormat(val label: String, val extension: String) {
+    ZIP("ZIP", ".zip"),
+    SEVEN_Z("7Z", ".7z"),
+    TAR_GZ("TAR.GZ", ".tar.gz"),
+    ISO("ISO", ".iso")
+}
+
 object CompressionUtils {
 
     private val ARCHIVE_EXTENSIONS = setOf("zip", "rar", "7z", "tar", "gz", "iso")
 
     fun isArchiveFile(fileName: String): Boolean {
-        val ext = fileName.trim().substringAfterLast('.', "").lowercase()
+        val lower = fileName.trim().lowercase()
+        if (lower.endsWith(".tar.gz") || lower.endsWith(".tgz")) return true
+        val ext = lower.substringAfterLast('.', "")
         return ext in ARCHIVE_EXTENSIONS
+    }
+
+    fun createArchive(
+        sources: List<File>,
+        destinationFile: File,
+        format: ArchiveFormat = ArchiveFormat.ZIP,
+        password: String? = null
+    ) {
+        if (destinationFile.exists()) destinationFile.delete()
+
+        when (format) {
+            ArchiveFormat.ZIP -> zipFiles(sources, destinationFile, password)
+            ArchiveFormat.SEVEN_Z -> create7zArchive(sources, destinationFile)
+            ArchiveFormat.TAR_GZ -> createTarGzArchive(sources, destinationFile)
+            ArchiveFormat.ISO -> createIsoArchive(sources, destinationFile)
+        }
     }
 
     fun zipFiles(sources: List<File>, destinationZip: File, password: String? = null) {
@@ -72,6 +111,108 @@ object CompressionUtils {
                     zos.closeEntry()
                 }
             }
+        }
+    }
+
+    private fun create7zArchive(sources: List<File>, destination7z: File) {
+        SevenZOutputFile(destination7z).use { sevenZOut ->
+            sevenZOut.setContentCompression(SevenZMethod.LZMA2)
+            for (source in sources) {
+                if (source.exists()) {
+                    addFileTo7z(sevenZOut, source, source.name)
+                }
+            }
+        }
+    }
+
+    private fun addFileTo7z(sevenZOut: SevenZOutputFile, file: File, entryName: String) {
+        val entry = sevenZOut.createArchiveEntry(file, entryName)
+        sevenZOut.putArchiveEntry(entry)
+        if (file.isDirectory) {
+            sevenZOut.closeArchiveEntry()
+            file.listFiles()?.forEach { child ->
+                addFileTo7z(sevenZOut, child, "$entryName/${child.name}")
+            }
+        } else {
+            FileInputStream(file).use { fis ->
+                BufferedInputStream(fis).use { bis ->
+                    val buf = ByteArray(32 * 1024)
+                    var len: Int
+                    while (bis.read(buf).also { len = it } > 0) {
+                        sevenZOut.write(buf, 0, len)
+                    }
+                }
+            }
+            sevenZOut.closeArchiveEntry()
+        }
+    }
+
+    private fun createTarGzArchive(sources: List<File>, destinationTarGz: File) {
+        FileOutputStream(destinationTarGz).use { fos ->
+            BufferedOutputStream(fos).use { bos ->
+                GzipCompressorOutputStream(bos).use { gzos ->
+                    TarArchiveOutputStream(gzos).apply {
+                        setLongFileMode(TarArchiveOutputStream.LONGFILE_POSIX)
+                        setBigNumberMode(TarArchiveOutputStream.BIGNUMBER_POSIX)
+                    }.use { tarOut ->
+                        for (source in sources) {
+                            if (source.exists()) {
+                                addFileToTar(tarOut, source, source.name)
+                            }
+                        }
+                        tarOut.finish()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun addFileToTar(tarOut: TarArchiveOutputStream, file: File, entryName: String) {
+        val normalizedName = if (file.isDirectory && !entryName.endsWith("/")) "$entryName/" else entryName
+        val entry = TarArchiveEntry(file, normalizedName)
+        tarOut.putArchiveEntry(entry)
+        if (file.isDirectory) {
+            tarOut.closeArchiveEntry()
+            file.listFiles()?.forEach { child ->
+                addFileToTar(tarOut, child, "$normalizedName${child.name}")
+            }
+        } else {
+            FileInputStream(file).use { fis ->
+                BufferedInputStream(fis).use { bis ->
+                    bis.copyTo(tarOut, bufferSize = 32 * 1024)
+                }
+            }
+            tarOut.closeArchiveEntry()
+        }
+    }
+
+    private fun createIsoArchive(sources: List<File>, destinationIso: File) {
+        val root = ISO9660RootDirectory()
+        for (source in sources) {
+            if (source.exists()) {
+                addFileToIso(root, source)
+            }
+        }
+        val iso9660Config = ISO9660Config().apply {
+            isPadEnd = true
+            volumeID = destinationIso.nameWithoutExtension.uppercase().take(32).ifEmpty { "ARCHIVE" }
+        }
+        val jolietConfig = JolietConfig().apply {
+            volumeID = destinationIso.nameWithoutExtension.take(16).ifEmpty { "ARCHIVE" }
+        }
+        val handler = ISOImageFileHandler(destinationIso)
+        val createIso = CreateISO(handler, root)
+        createIso.process(iso9660Config, null as RockRidgeConfig?, jolietConfig, null as ElToritoConfig?)
+    }
+
+    private fun addFileToIso(parentDir: ISO9660Directory, file: File) {
+        if (file.isDirectory) {
+            val subDir = parentDir.addDirectory(file.name)
+            file.listFiles()?.forEach { child ->
+                addFileToIso(subDir, child)
+            }
+        } else {
+            parentDir.addFile(ISO9660File(file))
         }
     }
 
