@@ -1,14 +1,5 @@
 package com.example.explorer.utils
 
-import de.tu_darmstadt.informatik.rbg.hatlak.eltorito.impl.ElToritoConfig
-import de.tu_darmstadt.informatik.rbg.hatlak.iso9660.ISO9660Directory
-import de.tu_darmstadt.informatik.rbg.hatlak.iso9660.ISO9660File
-import de.tu_darmstadt.informatik.rbg.hatlak.iso9660.ISO9660RootDirectory
-import de.tu_darmstadt.informatik.rbg.hatlak.iso9660.impl.CreateISO
-import de.tu_darmstadt.informatik.rbg.hatlak.iso9660.impl.ISO9660Config
-import de.tu_darmstadt.informatik.rbg.hatlak.iso9660.impl.ISOImageFileHandler
-import de.tu_darmstadt.informatik.rbg.hatlak.joliet.impl.JolietConfig
-import de.tu_darmstadt.informatik.rbg.hatlak.rockridge.impl.RockRidgeConfig
 import kotlinx.coroutines.CancellationException
 import net.lingala.zip4j.model.ZipParameters
 import net.lingala.zip4j.model.enums.EncryptionMethod
@@ -187,22 +178,7 @@ object CompressionUtils {
     }
 
     private fun createIsoArchive(sources: List<File>, destinationIso: File) {
-        val root = ISO9660RootDirectory()
-        for (source in sources) {
-            if (source.exists()) {
-                addFileToIso(root, source)
-            }
-        }
-        val iso9660Config = ISO9660Config().apply {
-            isPadEnd = true
-            volumeID = destinationIso.nameWithoutExtension.uppercase().take(32).ifEmpty { "ARCHIVE" }
-        }
-        val jolietConfig = JolietConfig().apply {
-            volumeID = destinationIso.nameWithoutExtension.take(16).ifEmpty { "ARCHIVE" }
-        }
-        val handler = ISOImageFileHandler(destinationIso)
-        val createIso = CreateISO(handler, root)
-        createIso.process(iso9660Config, null as RockRidgeConfig?, jolietConfig, null as ElToritoConfig?)
+        SimpleIsoWriter.createIso(sources, destinationIso)
     }
 
     private fun addFileToIso(parentDir: ISO9660Directory, file: File) {
