@@ -28,7 +28,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -71,41 +70,6 @@ fun CodeEditorWithLineNumbers(
         color = MaterialTheme.colorScheme.onSurface
     )
 
-        val highlightedAnnotated = remember(text, highlightQuery, activeMatchIndex) {
-        val q = highlightQuery.trim()
-        if (q.isEmpty()) {
-            AnnotatedString(text)
-        } else {
-            buildAnnotatedString {
-                var pos = 0
-                var matchIdx = 0
-                val maxIndex = text.length - 1
-                while (pos in 0..maxIndex) {
-                    val found = text.indexOf(q, pos, ignoreCase = true)
-                    if (found == -1) {
-                        append(text.substring(pos))
-                        break
-                    }
-                    if (found != pos) {
-                        append(text.substring(pos, found))
-                    }
-                    val isCurrent = (matchIdx == activeMatchIndex)
-                    pushStyle(
-                        SpanStyle(
-                            background = if (isCurrent) Color(0xFFFF6D00) else Color(0xFFFFD600),
-                            color = Color.Black,
-                            fontWeight = FontWeight.Bold
-                        )
-                    )
-                    append(text.substring(found, found + q.length))
-                    pop()
-                    matchIdx++
-                    pos = found + q.length
-                }
-            }
-        }
-    }
-
     Surface(
         shape = MaterialTheme.shapes.small,
         tonalElevation = 1.dp,
@@ -138,12 +102,12 @@ fun CodeEditorWithLineNumbers(
                     .background(MaterialTheme.colorScheme.outlineVariant)
             )
 
-        
+            Box(
                 modifier = Modifier
                     .weight(1f)
                     .horizontalScroll(horizontalScroll)
                     .padding(horizontal = 10.dp, vertical = 10.dp)
-                {
+            ) {
                 val q = highlightQuery.trim()
                 if (q.isNotEmpty()) {
                     val lines = remember(text) { text.split('\n') }
@@ -152,13 +116,14 @@ fun CodeEditorWithLineNumbers(
                         lines.forEach { line ->
                             val lineAnnotated = buildAnnotatedString {
                                 var pos = 0
-                                while (pos <= line.length) {
+                                val lineMax = line.length
+                                while (pos in 0..lineMax) {
                                     val found = line.indexOf(q, pos, ignoreCase = true)
                                     if (found == -1) {
                                         append(line.substring(pos))
                                         break
                                     }
-                                    if (found > pos) {
+                                    if (found != pos) {
                                         append(line.substring(pos, found))
                                     }
                                     val isCurrent = (globalMatchCounter == activeMatchIndex)
@@ -193,11 +158,9 @@ fun CodeEditorWithLineNumbers(
                     )
                 }
             }
-
         }
     }
 }
-
 @Composable
 fun DocumentTabsDialog(
     tabs: List<DocumentTab>,
@@ -377,13 +340,14 @@ fun DocumentTabsDialog(
                     val editorVerticalScroll = rememberScrollState()
 
                     val matchIndices = remember(currentText, searchQuery) {
-                        if (searchQuery.isBlank()) emptyList()
+                        val q = searchQuery.trim()
+                        if (q.isEmpty()) emptyList()
                         else {
                             val list = mutableListOf<Int>()
-                            var idx = currentText.indexOf(searchQuery, 0, ignoreCase = true)
+                            var idx = currentText.indexOf(q, 0, ignoreCase = true)
                             while (idx != -1) {
                                 list.add(idx)
-                                idx = currentText.indexOf(searchQuery, idx + 1, ignoreCase = true)
+                                idx = currentText.indexOf(q, idx + q.length, ignoreCase = true)
                             }
                             list
                         }
