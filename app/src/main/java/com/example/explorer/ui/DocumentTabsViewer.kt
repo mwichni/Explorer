@@ -28,7 +28,10 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -41,14 +44,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.input.OffsetMapping
-import androidx.compose.ui.text.input.TransformedText
-import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
 
 data class DocumentTab(
     val file: File,
@@ -81,6 +76,7 @@ fun CodeEditorWithLineNumbers(
             AnnotatedString(text)
         } else {
             val maxLen = text.length
+            val step = highlightQuery.length.coerceAtLeast(1)
             buildAnnotatedString {
                 append(text)
                 var searchStart = 0
@@ -91,7 +87,7 @@ fun CodeEditorWithLineNumbers(
                     val isCurrent = (matchCounter == activeMatchIndex)
                     addStyle(
                         style = SpanStyle(
-                            background = if (isCurrent) Color(0xFFFF9800) else Color(0xAAFFEB3B),
+                            background = if (isCurrent) Color(0xFFFF9800) else Color(0xCCFFEB3B),
                             color = Color.Black,
                             fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal
                         ),
@@ -99,7 +95,7 @@ fun CodeEditorWithLineNumbers(
                         end = found + highlightQuery.length
                     )
                     matchCounter++
-                    searchStart = found + highlightQuery.length.coerceAtLeast(1)
+                    searchStart = found + step
                 }
             }
         }
@@ -161,7 +157,6 @@ fun CodeEditorWithLineNumbers(
         }
     }
 }
-
 @Composable
 fun DocumentTabsDialog(
     tabs: List<DocumentTab>,
@@ -265,7 +260,6 @@ fun DocumentTabsDialog(
 
                 Spacer(Modifier.height(8.dp))
                 val fileKey = currentTab.file.absolutePath
-
                 if (currentTab.isPdf) {
                     val pageIdx = pdfPages[fileKey] ?: 0
                     var totalPages by remember(fileKey) { mutableIntStateOf(0) }
