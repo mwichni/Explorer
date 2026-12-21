@@ -12,15 +12,24 @@ import java.io.RandomAccessFile
 
 object Rar5Helper {
 
+    private fun openArchive(raf: RandomAccessFile, password: String?): IInArchive {
+        return if (!password.isNullOrEmpty()) {
+            SevenZip.openInArchive(null, RandomAccessFileInStream(raf), password)
+        } else {
+            SevenZip.openInArchive(null, RandomAccessFileInStream(raf))
+        }
+    }
+
     fun listEntries(
         archiveFile: File,
+        password: String? = null,
         onEntry: (path: String, isDirectory: Boolean, size: Long, lastModified: Long) -> Unit
     ) {
         var randomAccessFile: RandomAccessFile? = null
         var inArchive: IInArchive? = null
         try {
             randomAccessFile = RandomAccessFile(archiveFile, "r")
-            inArchive = SevenZip.openInArchive(null, RandomAccessFileInStream(randomAccessFile))
+            inArchive = openArchive(randomAccessFile, password)
             val simpleInArchive = inArchive.simpleInterface
 
             for (item in simpleInArchive.archiveItems) {
@@ -40,6 +49,7 @@ object Rar5Helper {
 
     fun extractAll(
         archiveFile: File,
+        password: String? = null,
         isCancelled: () -> Boolean = { false },
         onProgress: ((currentFile: String, bytesDone: Long, totalBytes: Long) -> Unit)? = null,
         resolveTargetFile: (entryPath: String) -> File
@@ -48,7 +58,7 @@ object Rar5Helper {
         var inArchive: IInArchive? = null
         try {
             randomAccessFile = RandomAccessFile(archiveFile, "r")
-            inArchive = SevenZip.openInArchive(null, RandomAccessFileInStream(randomAccessFile))
+            inArchive = openArchive(randomAccessFile, password)
             val simpleInArchive = inArchive.simpleInterface
             val items = simpleInArchive.archiveItems
 
@@ -80,7 +90,7 @@ object Rar5Helper {
                             data.size
                         }
                         if (result != ExtractOperationResult.OK) {
-                            throw Exception("Błąd wypakowywania pliku $path: $result")
+                            throw Exception("Błąd wypakowywania pliku $path (złe hasło lub uszkodzony plik): $result")
                         }
                     }
                     onProgress?.invoke(displayName, bytesDone, totalBytes)
@@ -95,6 +105,7 @@ object Rar5Helper {
         archiveFile: File,
         targetEntryPath: String,
         outputFile: File,
+        password: String? = null,
         isCancelled: () -> Boolean = { false },
         onChunkWritten: ((bytesAdded: Long) -> Unit)? = null
     ): Boolean {
@@ -104,7 +115,7 @@ object Rar5Helper {
 
         return try {
             randomAccessFile = RandomAccessFile(archiveFile, "r")
-            inArchive = SevenZip.openInArchive(null, RandomAccessFileInStream(randomAccessFile))
+            inArchive = openArchive(randomAccessFile, password)
             val simpleInArchive = inArchive.simpleInterface
 
             val matchedItem = simpleInArchive.archiveItems.firstOrNull { item ->

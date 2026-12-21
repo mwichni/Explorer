@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -51,9 +52,12 @@ fun ZipViewerDialog(
     val archiveStack = remember { mutableStateListOf(file) }
     val currentArchive = archiveStack.last()
 
-    val isSevenZipSupported = remember(currentArchive) {
-        currentArchive.extension.lowercase() in setOf("rar", "7z", "tar", "gz", "iso")
+    var archivePassword by remember(currentArchive) { mutableStateOf<String?>(null) }
+    var forceSevenZip by remember(currentArchive) {
+        mutableStateOf(currentArchive.extension.lowercase() in setOf("rar", "7z", "tar", "gz", "iso"))
     }
+    var showPasswordDialog by remember(currentArchive) { mutableStateOf(false) }
+    var passwordInput by remember(currentArchive) { mutableStateOf("") }
 
     var allEntries by remember(currentArchive) { mutableStateOf<List<ArchiveEntryItem>>(emptyList()) }
     var currentInnerDir by remember(currentArchive) { mutableStateOf("") }
@@ -74,27 +78,77 @@ fun ZipViewerDialog(
         }
     }
 
-    LaunchedEffect(currentArchive) {
+    LaunchedEffect(currentArchive, archivePassword, forceSevenZip) {
         isLoading = true
         errorMsg = null
         withContext(Dispatchers.IO) {
             try {
                 val loaded = mutableListOf<ArchiveEntryItem>()
-                if (isSevenZipSupported) {
-                    Rar5Helper.listEntries(currentArchive) { rawName, isDir, size, _ ->
+                if (forceSevenZip || !archivePassword.isNullOrEmpty()) {
+                    Rar5Helper.listEntries(currentArchive, password = archivePassword) { rawName, isDir, size, _ ->
                         loaded.add(ArchiveEntryItem(rawName.replace('\\', '/').trim('/'), isDir, size))
                     }
                 } else {
-                    CompressionUtils.listZipEntries(currentArchive).forEach { item ->
-                        loaded.add(item.copy(name = item.name.replace('\\', '/').trim('/')))
+                    try {
+                        CompressionUtils.listZipEntries(currentArchive).forEach { item ->
+                            loaded.add(item.copy(name = item.name.replace('\\', '/').trim('/')))
+                        }
+                    } catch (zipEx: Exception) {
+                        val msg = zipEx.message?.lowercase() ?: ""
+                        if (msg.contains("encrypted") || msg.contains("password")) {
+                            forceSevenZip = true
+                            showPasswordDialog = true
+                            throw Exception("Archiwum jest chronione hasłem")
+                        } else {
+                            // Fallback do 7-Zip dla nietypowych archiwów ZIP
+                            forceSevenZip = true
+                            Rar5Helper.listEntries(currentArchive, password = archivePassword) { rawName, isDir, size, _ ->
+                                loaded.add(ArchiveEntryItem(rawName.replace('\\', '/').trim('/'), isDir, size))
+                            }
+                        }
                     }
                 }
                 allEntries = loaded
             } catch (e: Exception) {
-                errorMsg = "Nie można odczytać archiwum: ${e.localizedMessage}"
+                val msg = e.localizedMessage ?: "Błąd odczytu"
+                if (msg.lowercase().contains("password") || msg.lowercase().contains("hasł")) {
+                    showPasswordDialog = true
+                }
+                errorMsg = "Nie można odczytać archiwum: $msg"
             }
         }
         isLoading = false
+    }
+
+    if (showPasswordDialog) {
+        AlertDialog(
+            onDismissRequest = { showPasswordDialog = false },
+            title = { Text("Archiwum zaszyfrowane") },
+            text = {
+                Column {
+                    Text("Podaj hasło do pliku ${currentArchive.name}:", style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = passwordInput,
+                        onValueChange = { passwordInput = it },
+                        label = { Text("Hasło") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    archivePassword = passwordInput
+                    forceSevenZip = true
+                    showPasswordDialog = false
+                }) { Text("Odblokuj") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPasswordDialog = false }) { Text("Anuluj") }
+            }
+        )
     }
     val visibleItems = remember(allEntries, currentInnerDir) {
         val prefix = if (currentInnerDir.isEmpty()) "" else "$currentInnerDir/"
@@ -133,10 +187,20 @@ fun ZipViewerDialog(
                 subCache.mkdirs()
                 val safeName = File(entry.name).name
                 val outFile = File(subCache, safeName)
-                if (isSevenZipSupported) {
-                    if (Rar5Helper.extractSingle(currentArchive, entry.name, outFile)) outFile else null
+                val use7z = forceSevenZip || !archivePassword.isNullOrEmpty()
+                if (use7z) {
+                    if (Rar5Helper.extractSingle(currentArchive, entry.name, outFile, password = archivePassword)) outFile else null
                 } else {
-                    CompressionUtils.extractSingleZipEntry(currentArchive, entry.name, subCache)
+                    try {
+                        CompressionUtils.extractSingleZipEntry(currentArchive, entry.name, subCache)
+                    } catch (e: Exception) {
+                        val msg = e.message?.lowercase() ?: ""
+                        if (msg.contains("encrypted") || msg.contains("password")) {
+                            forceSevenZip = true
+                            showPasswordDialog = true
+                        }
+                        null
+                    }
                 }
             }
             isExtracting = false
@@ -150,7 +214,7 @@ fun ZipViewerDialog(
                     isTextFile(cleanName) || ext.isEmpty() -> innerTextFile = extracted
                     else -> openFileWith(context, extracted)
                 }
-            } else {
+            } else if (!showPasswordDialog) {
                 Toast.makeText(context, "Nie udało się wypakować: ${entry.name}", Toast.LENGTH_SHORT).show()
             }
         }
@@ -189,7 +253,6 @@ fun ZipViewerDialog(
                 Spacer(Modifier.height(8.dp))
                 HorizontalDivider()
 
-                // Widżet szczegółowego postępu rozpakowywania
                 extractProgress?.let { prog ->
                     Surface(
                         color = MaterialTheme.colorScheme.secondaryContainer,
@@ -238,7 +301,15 @@ fun ZipViewerDialog(
                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     when {
                         isLoading -> CircularProgressIndicator()
-                        errorMsg != null -> Text(text = errorMsg!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                        errorMsg != null -> {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(16.dp)) {
+                                Text(text = errorMsg!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                                Spacer(Modifier.height(8.dp))
+                                OutlinedButton(onClick = { showPasswordDialog = true }) {
+                                    Text("Wpisz hasło")
+                                }
+                            }
+                        }
                         visibleItems.isEmpty() && currentInnerDir.isEmpty() -> Text(text = "Archiwum jest puste", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         else -> {
                             LazyColumn(modifier = Modifier.fillMaxSize()) {
@@ -299,6 +370,7 @@ fun ZipViewerDialog(
                 fun startExtractionTo(destFolder: File) {
                     val hasSelection = selectedEntryNames.isNotEmpty()
                     val selectionSnapshot = selectedEntryNames.toSet()
+                    val use7z = forceSevenZip || !archivePassword.isNullOrEmpty()
                     isExtracting = true
                     extractProgress = ExtractionProgressState(currentFile = "Przygotowanie...", bytesDone = 0L, totalBytes = 0L)
 
@@ -309,9 +381,10 @@ fun ZipViewerDialog(
                                 val canonicalDest = destFolder.canonicalPath + File.separator
 
                                 if (!hasSelection) {
-                                    if (isSevenZipSupported) {
+                                    if (use7z) {
                                         Rar5Helper.extractAll(
                                             archiveFile = currentArchive,
+                                            password = archivePassword,
                                             isCancelled = { !isActive },
                                             onProgress = { fname, done, total ->
                                                 extractProgress = ExtractionProgressState(fname, done, total)
@@ -354,11 +427,12 @@ fun ZipViewerDialog(
                                         }
                                         target.parentFile?.mkdirs()
 
-                                        if (isSevenZipSupported) {
+                                        if (use7z) {
                                             Rar5Helper.extractSingle(
                                                 archiveFile = currentArchive,
                                                 targetEntryPath = item.name,
                                                 outputFile = target,
+                                                password = archivePassword,
                                                 isCancelled = { !isActive },
                                                 onChunkWritten = { added ->
                                                     doneSelBytes += added
@@ -390,10 +464,14 @@ fun ZipViewerDialog(
                             onExtracted()
                             onDismiss()
                         }.onFailure { err ->
+                            val msg = err.message ?: ""
                             if (err is CancellationException) {
                                 Toast.makeText(context, "Rozpakowywanie anulowane", Toast.LENGTH_SHORT).show()
+                            } else if (msg.lowercase().contains("encrypted") || msg.lowercase().contains("password") || msg.lowercase().contains("hasł")) {
+                                forceSevenZip = true
+                                showPasswordDialog = true
                             } else {
-                                Toast.makeText(context, "Błąd: ${err.message}", Toast.LENGTH_LONG).show()
+                                Toast.makeText(context, "Błąd: $msg", Toast.LENGTH_LONG).show()
                             }
                         }
                     }

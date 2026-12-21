@@ -57,9 +57,10 @@ object CompressionUtils {
 
     fun listZipEntries(zipFile: File): List<ArchiveEntryItem> {
         val entries = mutableListOf<ArchiveEntryItem>()
-        ZipInputStream(BufferedInputStream(FileInputStream(zipFile))).use { zis ->
-            var entry = zis.nextEntry
-            while (entry != null) {
+        ZipFile(zipFile).use { zf ->
+            val enumEntries = zf.entries()
+            while (enumEntries.hasMoreElements()) {
+                val entry = enumEntries.nextElement()
                 entries.add(
                     ArchiveEntryItem(
                         name = entry.name,
@@ -67,8 +68,6 @@ object CompressionUtils {
                         size = if (entry.size < 0) 0L else entry.size
                     )
                 )
-                zis.closeEntry()
-                entry = zis.nextEntry
             }
         }
         return entries
