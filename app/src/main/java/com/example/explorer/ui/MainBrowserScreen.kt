@@ -55,6 +55,7 @@ fun MainBrowserScreen(
     var sortBy by rememberSaveable { mutableStateOf("NAME_ASC") }
     var isSearching by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var isRecursiveSearch by rememberSaveable { mutableStateOf(false) }
 
     var selectedPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
     var clipboardFiles by remember { mutableStateOf<List<File>>(emptyList()) }
@@ -110,15 +111,29 @@ fun MainBrowserScreen(
         }
     }
 
-    LaunchedEffect(currentPath, showHidden, sortBy, searchQuery, refreshTrigger) {
+    LaunchedEffect(currentPath, showHidden, sortBy, searchQuery, isRecursiveSearch, refreshTrigger) {
         isLoading = true
         val loaded = withContext(Dispatchers.IO) {
-            val rawFiles = currentDir.listFiles() ?: emptyArray()
-            rawFiles
-                .filter { file ->
+            val sourceFiles: Sequence<File> = if (isSearching && isRecursiveSearch && searchQuery.isNotBlank()) {
+                currentDir.walkTopDown()
+                    .onEnter { dir ->
+                        dir == currentDir || (showHidden || !dir.name.startsWith("."))
+                    }
+                    .drop(1)
+                    .filter { file ->
+                        (showHidden || !file.name.startsWith(".")) &&
+                            file.name.contains(searchQuery, ignoreCase = true)
+                    }
+                    .take(300)
+            } else {
+                val rawFiles = currentDir.listFiles() ?: emptyArray()
+                rawFiles.asSequence().filter { file ->
                     (showHidden || !file.name.startsWith(".")) &&
                         (searchQuery.isBlank() || file.name.contains(searchQuery, ignoreCase = true))
                 }
+            }
+
+            sourceFiles
                 .map { file ->
                     val count = if (file.isDirectory) {
                         file.listFiles()?.count { showHidden || !it.name.startsWith(".") } ?: 0
@@ -132,6 +147,7 @@ fun MainBrowserScreen(
                         childCount = count
                     )
                 }
+                .toList()
                 .sortedWith(
                     compareBy<FileItem> { !it.isDirectory }.then(
                         when (sortBy) {
@@ -153,6 +169,7 @@ fun MainBrowserScreen(
         isLoading = false
     }
 
+
     BackHandler(enabled = imageFilePathToView == null && (isSearching || selectedPaths.isNotEmpty() || canGoBack)) {
         when {
             isSearching -> {
@@ -170,10 +187,12 @@ fun MainBrowserScreen(
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             topBar = {
-                if (isSearching) {
+                    if (isSearching) {
                     SearchCompactBar(
                         query = searchQuery,
+                        isRecursive = isRecursiveSearch,
                         onQueryChange = { searchQuery = it },
+                        onToggleRecursive = { isRecursiveSearch = !isRecursiveSearch },
                         onCloseSearch = {
                             isSearching = false
                             searchQuery = ""
@@ -446,11 +465,23 @@ fun MainBrowserScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Spacer(Modifier.height(2.dp))
+                                                                        val relativeSubDir = remember(itemPath, currentPath, isSearching, isRecursiveSearch) {
+                                        if (isSearching && isRecursiveSearch && itemPath.startsWith(currentPath)) {
+                                            val rel = itemPath.removePrefix(currentPath).trimStart('/')
+                                            rel.substringBeforeLast('/', "")
+                                        } else ""
+                                    }
+                                    val baseInfo = if (item.isDirectory) "${item.childCount} elem." else formatFileSize(item.size)
+                                    val subtitleText = if (relativeSubDir.isNotEmpty()) "$baseInfo • /$relativeSubDir" else baseInfo
+
                                     Text(
-                                        text = if (item.isDirectory) "${item.childCount} elem." else formatFileSize(item.size),
+                                        text = subtitleText,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
+
                                 }
 
                                 Spacer(Modifier.width(8.dp))

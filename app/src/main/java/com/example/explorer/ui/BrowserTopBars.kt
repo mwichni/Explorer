@@ -157,29 +157,48 @@ fun CompactFolderBar(
 @Composable
 fun SearchCompactBar(
     query: String,
+    isRecursive: Boolean,
     onQueryChange: (String) -> Unit,
+    onToggleRecursive: () -> Unit,
     onCloseSearch: () -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        IconButton(onClick = onCloseSearch) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Zamknij szukanie")
-        }
-        OutlinedTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            placeholder = { Text("Szukaj...") },
-            singleLine = true,
-            modifier = Modifier.weight(1f)
-        )
-        if (query.isNotEmpty()) {
-            IconButton(onClick = { onQueryChange("") }) {
-                Icon(Icons.Default.Clear, contentDescription = "Wyczyść")
+    Surface(tonalElevation = 3.dp) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onCloseSearch) {
+                Icon(Icons.Default.ArrowBack, contentDescription = "Zamknij szukanie")
             }
+            OutlinedTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                placeholder = { Text(if (isRecursive) "Szukaj w podfolderach..." else "Szukaj tutaj...") },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { onQueryChange("") }) {
+                            Icon(Icons.Default.Clear, contentDescription = "Wyczyść")
+                        }
+                    }
+                }
+            )
+            Spacer(Modifier.width(6.dp))
+            FilterChip(
+                selected = isRecursive,
+                onClick = onToggleRecursive,
+                label = {
+                    Text(
+                        text = "Podfoldery",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (isRecursive) FontWeight.Bold else FontWeight.Normal
+                    )
+                }
+            )
         }
     }
 }
