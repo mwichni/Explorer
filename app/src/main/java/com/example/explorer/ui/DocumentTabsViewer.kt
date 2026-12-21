@@ -47,46 +47,13 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 
 data class DocumentTab(
     val file: File,
     val isPdf: Boolean
 )
-
-private class SearchHighlightTransformation(
-    private val query: String,
-    private val activeMatchIndex: Int
-) : VisualTransformation {
-    override fun filter(text: AnnotatedString): TransformedText {
-        if (query.isBlank()) {
-            return TransformedText(text, OffsetMapping.Identity)
-        }
-        val raw = text.text
-        val maxLen = raw.length
-        val annotated = buildAnnotatedString {
-            append(raw)
-            var searchStart = 0
-            var matchCounter = 0
-            while (searchStart in 0 until maxLen) {
-                val found = raw.indexOf(query, searchStart, ignoreCase = true)
-                if (found == -1) break
-                val isCurrent = (matchCounter == activeMatchIndex)
-                addStyle(
-                    style = SpanStyle(
-                        background = if (isCurrent) Color(0xFFFF9800) else Color(0x66FFEB3B),
-                        color = if (isCurrent) Color.Black else Color.Unspecified,
-                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal
-                    ),
-                    start = found,
-                    end = found + query.length
-                )
-                matchCounter++
-                searchStart = found + query.length.coerceAtLeast(1)
-            }
-        }
-        return TransformedText(annotated, OffsetMapping.Identity)
-    }
-}
 
 @Composable
 fun CodeEditorWithLineNumbers(
@@ -108,10 +75,49 @@ fun CodeEditorWithLineNumbers(
         lineHeight = 19.sp,
         color = MaterialTheme.colorScheme.onSurface
     )
-    val visualTransformation = remember(highlightQuery, activeMatchIndex) {
-        if (highlightQuery.isBlank()) VisualTransformation.None
-        else SearchHighlightTransformation(highlightQuery, activeMatchIndex)
+
+    var selection by remember { mutableStateOf(TextRange.Zero) }
+
+    val highlightedAnnotated = remember(text, highlightQuery, activeMatchIndex) {
+        if (highlightQuery.isBlank()) {
+            AnnotatedString(text)
+        } else {
+            val maxLen = text.length
+            buildAnnotatedString {
+                append(text)
+                var searchStart = 0
+                var matchCounter = 0
+                while (searchStart in 0 until maxLen) {
+                    val found = text.indexOf(highlightQuery, searchStart, ignoreCase = true)
+                    if (found == -1) break
+                    val isCurrent = (matchCounter == activeMatchIndex)
+                    addStyle(
+                        style = SpanStyle(
+                            background = if (isCurrent) Color(0xFFFF9800) else Color(0x88FFEB3B),
+                            color = if (isCurrent) Color.Black else Color.Unspecified,
+                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal
+                        ),
+                        start = found,
+                        end = found + highlightQuery.length
+                    )
+                    matchCounter++
+                    searchStart = found + highlightQuery.length.coerceAtLeast(1)
+                }
+            }
+        }
     }
+
+    val safeSelection = remember(selection, text.length) {
+        TextRange(
+            start = selection.start.coerceIn(0, text.length),
+            end = selection.end.coerceIn(0, text.length)
+        )
+    }
+
+    val textFieldValue = TextFieldValue(
+        annotatedString = highlightedAnnotated,
+        selection = safeSelection
+    )
 
     Surface(
         shape = MaterialTheme.shapes.small,
@@ -146,11 +152,15 @@ fun CodeEditorWithLineNumbers(
             )
 
             BasicTextField(
-                value = text,
-                onValueChange = onTextChange,
+                value = textFieldValue,
+                onValueChange = { newVal ->
+                    selection = newVal.selection
+                    if (newVal.text != text) {
+                        onTextChange(newVal.text)
+                    }
+                },
                 textStyle = codeTextStyle,
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                visualTransformation = visualTransformation,
                 modifier = Modifier
                     .weight(1f)
                     .horizontalScroll(horizontalScroll)
