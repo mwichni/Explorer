@@ -76,8 +76,6 @@ fun CodeEditorWithLineNumbers(
         color = MaterialTheme.colorScheme.onSurface
     )
 
-    var selection by remember { mutableStateOf(TextRange.Zero) }
-
     val highlightedAnnotated = remember(text, highlightQuery, activeMatchIndex) {
         if (highlightQuery.isBlank()) {
             AnnotatedString(text)
@@ -93,8 +91,8 @@ fun CodeEditorWithLineNumbers(
                     val isCurrent = (matchCounter == activeMatchIndex)
                     addStyle(
                         style = SpanStyle(
-                            background = if (isCurrent) Color(0xFFFF9800) else Color(0x88FFEB3B),
-                            color = if (isCurrent) Color.Black else Color.Unspecified,
+                            background = if (isCurrent) Color(0xFFFF9800) else Color(0xAAFFEB3B),
+                            color = Color.Black,
                             fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal
                         ),
                         start = found,
@@ -106,18 +104,6 @@ fun CodeEditorWithLineNumbers(
             }
         }
     }
-
-    val safeSelection = remember(selection, text.length) {
-        TextRange(
-            start = selection.start.coerceIn(0, text.length),
-            end = selection.end.coerceIn(0, text.length)
-        )
-    }
-
-    val textFieldValue = TextFieldValue(
-        annotatedString = highlightedAnnotated,
-        selection = safeSelection
-    )
 
     Surface(
         shape = MaterialTheme.shapes.small,
@@ -151,21 +137,27 @@ fun CodeEditorWithLineNumbers(
                     .background(MaterialTheme.colorScheme.outlineVariant)
             )
 
-            BasicTextField(
-                value = textFieldValue,
-                onValueChange = { newVal ->
-                    selection = newVal.selection
-                    if (newVal.text != text) {
-                        onTextChange(newVal.text)
-                    }
-                },
-                textStyle = codeTextStyle,
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            Box(
                 modifier = Modifier
                     .weight(1f)
                     .horizontalScroll(horizontalScroll)
                     .padding(horizontal = 10.dp, vertical = 10.dp)
-            )
+            ) {
+                if (highlightQuery.isNotBlank()) {
+                    Text(
+                        text = highlightedAnnotated,
+                        style = codeTextStyle
+                    )
+                } else {
+                    BasicTextField(
+                        value = text,
+                        onValueChange = onTextChange,
+                        textStyle = codeTextStyle,
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
         }
     }
 }
@@ -190,13 +182,11 @@ fun DocumentTabsDialog(
     val textBuffers = remember { mutableStateMapOf<String, String>() }
     val pdfPages = remember { mutableStateMapOf<String, Int>() }
 
-    // Stany wyszukiwania i zapisywania jako
     var isSearchingInText by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var currentMatchIdx by remember { mutableIntStateOf(0) }
     var showSaveAsDialog by remember { mutableStateOf(false) }
 
-    // Ukrywamy pasek szukania, gdy przełączymy się na kartę PDF
     LaunchedEffect(currentTab.isPdf) {
         if (currentTab.isPdf) isSearchingInText = false
     }
@@ -432,7 +422,7 @@ fun DocumentTabsDialog(
                         }
                     }
 
-                                        CodeEditorWithLineNumbers(
+                    CodeEditorWithLineNumbers(
                         text = currentText,
                         onTextChange = { textBuffers[fileKey] = it },
                         verticalScroll = editorVerticalScroll,
