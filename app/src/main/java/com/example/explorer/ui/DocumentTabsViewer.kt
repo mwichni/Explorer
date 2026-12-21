@@ -53,32 +53,50 @@ data class DocumentTab(
     val isPdf: Boolean
 )
 
-@Composable
-fun CodeEditorWithLineNumbers(
-    text: String,
-    onTextChange: (String) -> Unit,
-    modifier: Modifier = Modifier,
-    verticalScroll: ScrollState = rememberScrollState()
-) {
-    private class SearchHighlightTransformation(
+private class SearchHighlightTransformation(
     private val query: String,
     private val activeMatchIndex: Int
-    ) : VisualTransformation {
+) : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
         if (query.isBlank()) {
             return TransformedText(text, OffsetMapping.Identity)
         }
         val raw = text.text
+        val maxLen = raw.length
         val annotated = buildAnnotatedString {
             append(raw)
             var searchStart = 0
             var matchCounter = 0
-            while (searchStart  Unit,
+            while (searchStart in 0 until maxLen) {
+                val found = raw.indexOf(query, searchStart, ignoreCase = true)
+                if (found == -1) break
+                val isCurrent = (matchCounter == activeMatchIndex)
+                addStyle(
+                    style = SpanStyle(
+                        background = if (isCurrent) Color(0xFFFF9800) else Color(0x66FFEB3B),
+                        color = if (isCurrent) Color.Black else Color.Unspecified,
+                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal
+                    ),
+                    start = found,
+                    end = found + query.length
+                )
+                matchCounter++
+                searchStart = found + query.length.coerceAtLeast(1)
+            }
+        }
+        return TransformedText(annotated, OffsetMapping.Identity)
+    }
+}
+
+@Composable
+fun CodeEditorWithLineNumbers(
+    text: String,
+    onTextChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     verticalScroll: ScrollState = rememberScrollState(),
     highlightQuery: String = "",
     activeMatchIndex: Int = 0
-        ) {
+) {
     val horizontalScroll = rememberScrollState()
     val lineCount = remember(text) { text.count { it == '\n' } + 1 }
     val lineNumbersText = remember(lineCount) {
@@ -137,8 +155,7 @@ fun CodeEditorWithLineNumbers(
                     .weight(1f)
                     .horizontalScroll(horizontalScroll)
                     .padding(horizontal = 10.dp, vertical = 10.dp)
-                )
-            }
+            )
         }
     }
 }
