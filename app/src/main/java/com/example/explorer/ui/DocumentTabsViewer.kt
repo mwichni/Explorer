@@ -139,16 +139,51 @@ fun CodeEditorWithLineNumbers(
             )
 
             Box(
+            Box(
                 modifier = Modifier
                     .weight(1f)
                     .horizontalScroll(horizontalScroll)
                     .padding(horizontal = 10.dp, vertical = 10.dp)
             ) {
-                if (highlightQuery.isNotBlank()) {
-                    Text(
-                        text = highlightedAnnotated,
-                        style = codeTextStyle
-                    )
+                val q = highlightQuery.trim()
+                if (q.isNotEmpty()) {
+                    val lines = remember(text) { text.split('\n') }
+                    Column {
+                        var globalMatchCounter = 0
+                        lines.forEach { line ->
+                            val lineAnnotated = buildAnnotatedString {
+                                var pos = 0
+                                while (pos <= line.length) {
+                                    val found = line.indexOf(q, pos, ignoreCase = true)
+                                    if (found == -1) {
+                                        append(line.substring(pos))
+                                        break
+                                    }
+                                    if (found > pos) {
+                                        append(line.substring(pos, found))
+                                    }
+                                    val isCurrent = (globalMatchCounter == activeMatchIndex)
+                                    pushStyle(
+                                        SpanStyle(
+                                            background = if (isCurrent) Color(0xFFFF6D00) else Color(0xFFFFD600),
+                                            color = Color.Black,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    )
+                                    append(line.substring(found, found + q.length))
+                                    pop()
+                                    globalMatchCounter++
+                                    pos = found + q.length
+                                }
+                            }
+                            Text(
+                                text = lineAnnotated,
+                                style = codeTextStyle,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
                 } else {
                     BasicTextField(
                         value = text,
@@ -159,6 +194,7 @@ fun CodeEditorWithLineNumbers(
                     )
                 }
             }
+
         }
     }
 }
