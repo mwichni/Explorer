@@ -71,7 +71,7 @@ fun CodeEditorWithLineNumbers(
         color = MaterialTheme.colorScheme.onSurface
     )
 
-    val highlightedAnnotated = remember(text, highlightQuery, activeMatchIndex) {
+        val highlightedAnnotated = remember(text, highlightQuery, activeMatchIndex) {
         val q = highlightQuery.trim()
         if (q.isEmpty()) {
             AnnotatedString(text)
@@ -79,13 +79,14 @@ fun CodeEditorWithLineNumbers(
             buildAnnotatedString {
                 var pos = 0
                 var matchIdx = 0
-                while (pos < text.length) {
+                val maxIndex = text.length - 1
+                while (pos in 0..maxIndex) {
                     val found = text.indexOf(q, pos, ignoreCase = true)
                     if (found == -1) {
                         append(text.substring(pos))
                         break
                     }
-                    if (found > pos) {
+                    if (found != pos) {
                         append(text.substring(pos, found))
                     }
                     val isCurrent = (matchIdx == activeMatchIndex)
