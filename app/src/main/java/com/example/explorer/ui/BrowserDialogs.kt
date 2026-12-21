@@ -204,21 +204,52 @@ private fun PropertyRow(label: String, value: String) {
 fun CompressZipDialog(
     defaultArchiveName: String,
     onDismiss: () -> Unit,
-    onConfirm: (String) -> Unit
+    onConfirm: (zipName: String, password: String?) -> Unit
 ) {
     var archiveName by remember { mutableStateOf(defaultArchiveName) }
+    var password by remember { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Kompresuj do ZIP") },
         text = {
-            OutlinedTextField(
-                value = archiveName,
-                onValueChange = { archiveName = it },
-                label = { Text("Nazwa archiwum (.zip)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = archiveName,
+                    onValueChange = { archiveName = it },
+                    label = { Text("Nazwa archiwum (.zip)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("Hasło (opcjonalnie)") },
+                    singleLine = true,
+                    visualTransformation = if (showPassword) {
+                        androidx.compose.ui.text.input.VisualTransformation.None
+                    } else {
+                        androidx.compose.ui.text.input.PasswordVisualTransformation()
+                    },
+                    trailingIcon = {
+                        TextButton(onClick = { showPassword = !showPassword }) {
+                            Text(
+                                text = if (showPassword) "Ukryj" else "Pokaż",
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (password.isNotEmpty()) {
+                    Text(
+                        text = "Szyfrowanie AES-256 aktywne",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
         },
         confirmButton = {
             TextButton(
@@ -226,7 +257,8 @@ fun CompressZipDialog(
                     val trimmed = archiveName.trim()
                     if (trimmed.isNotEmpty()) {
                         val finalName = if (trimmed.endsWith(".zip", ignoreCase = true)) trimmed else "$trimmed.zip"
-                        onConfirm(finalName)
+                        val passToUse = password.ifEmpty { null }
+                        onConfirm(finalName, passToUse)
                     }
                 },
                 enabled = archiveName.trim().isNotEmpty()
@@ -237,6 +269,7 @@ fun CompressZipDialog(
         }
     )
 }
+
 @Composable
 fun PdfViewerDialog(file: File, onDismiss: () -> Unit) {
     val context = LocalContext.current

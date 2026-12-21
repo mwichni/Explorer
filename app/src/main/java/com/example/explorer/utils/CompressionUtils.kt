@@ -1,6 +1,8 @@
 package com.example.explorer.utils
 
 import kotlinx.coroutines.CancellationException
+import net.lingala.zip4j.model.ZipParameters
+import net.lingala.zip4j.model.enums.EncryptionMethod
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
@@ -26,7 +28,25 @@ object CompressionUtils {
         return ext in ARCHIVE_EXTENSIONS
     }
 
-    fun zipFiles(sources: List<File>, destinationZip: File) {
+    fun zipFiles(sources: List<File>, destinationZip: File, password: String? = null) {
+        if (!password.isNullOrEmpty()) {
+            if (destinationZip.exists()) destinationZip.delete()
+            val zipFile = net.lingala.zip4j.ZipFile(destinationZip, password.toCharArray())
+            val params = ZipParameters().apply {
+                isEncryptFiles = true
+                encryptionMethod = EncryptionMethod.AES
+            }
+            for (source in sources) {
+                if (!source.exists()) continue
+                if (source.isDirectory) {
+                    zipFile.addFolder(source, params)
+                } else {
+                    zipFile.addFile(source, params)
+                }
+            }
+            return
+        }
+
         ZipOutputStream(BufferedOutputStream(FileOutputStream(destinationZip))).use { zos ->
             for (source in sources) {
                 if (source.exists()) {

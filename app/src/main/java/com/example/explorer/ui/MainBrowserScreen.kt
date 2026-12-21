@@ -535,21 +535,23 @@ fun MainBrowserScreen(
             CompressZipDialog(
                 defaultArchiveName = defaultName,
                 onDismiss = { showCompressDialog = false },
-                onConfirm = { zipName ->
+                onConfirm = { zipName, zipPassword ->
                     val filesToZip = selectedPaths.map { File(it) }
                     val destZip = File(currentDir, zipName)
                     showCompressDialog = false
                     selectedPaths = emptySet()
                     scope.launch(Dispatchers.IO) {
-                        CompressionUtils.zipFiles(filesToZip, destZip)
+                        CompressionUtils.zipFiles(filesToZip, destZip, zipPassword)
                         withContext(Dispatchers.Main) {
                             refreshTrigger++
-                            Toast.makeText(context, "Utworzono $zipName", Toast.LENGTH_SHORT).show()
+                            val msg = if (zipPassword != null) "Utworzono zaszyfrowane $zipName" else "Utworzono $zipName"
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                         }
                     }
                 }
             )
         }
+
 
         if (isDocTabsVisible && openDocTabs.isNotEmpty()) {
             DocumentTabsDialog(

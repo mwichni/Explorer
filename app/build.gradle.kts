@@ -67,4 +67,7 @@ dependencies {
     implementation("com.github.omicronapps:7-Zip-JBinding-4Android:Release-16.02-2.02")
 
     implementation("org.videolan.android:libvlc-all:3.6.0")
+    // Tworzenie zaszyfrowanych archiwów ZIP (AES-256)
+    implementation("net.lingala.zip4j:zip4j:2.11.5")
+
 }
