@@ -181,17 +181,6 @@ object CompressionUtils {
         SimpleIsoWriter.createIso(sources, destinationIso)
     }
 
-    private fun addFileToIso(parentDir: ISO9660Directory, file: File) {
-        if (file.isDirectory) {
-            val subDir = parentDir.addDirectory(file.name)
-            file.listFiles()?.forEach { child ->
-                addFileToIso(subDir, child)
-            }
-        } else {
-            parentDir.addFile(ISO9660File(file))
-        }
-    }
-
     fun listZipEntries(zipFile: File): List<ArchiveEntryItem> {
         val entries = mutableListOf<ArchiveEntryItem>()
         ZipFile(zipFile).use { zf ->
