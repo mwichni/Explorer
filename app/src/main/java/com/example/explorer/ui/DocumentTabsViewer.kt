@@ -72,30 +72,34 @@ fun CodeEditorWithLineNumbers(
     )
 
     val highlightedAnnotated = remember(text, highlightQuery, activeMatchIndex) {
-        if (highlightQuery.isBlank()) {
+        val q = highlightQuery.trim()
+        if (q.isEmpty()) {
             AnnotatedString(text)
         } else {
-            val maxLen = text.length
-            val step = highlightQuery.length.coerceAtLeast(1)
             buildAnnotatedString {
-                append(text)
-                var searchStart = 0
-                var matchCounter = 0
-                while (searchStart in 0 until maxLen) {
-                    val found = text.indexOf(highlightQuery, searchStart, ignoreCase = true)
-                    if (found == -1) break
-                    val isCurrent = (matchCounter == activeMatchIndex)
-                    addStyle(
-                        style = SpanStyle(
-                            background = if (isCurrent) Color(0xFFFF9800) else Color(0xCCFFEB3B),
+                var pos = 0
+                var matchIdx = 0
+                while (pos < text.length) {
+                    val found = text.indexOf(q, pos, ignoreCase = true)
+                    if (found == -1) {
+                        append(text.substring(pos))
+                        break
+                    }
+                    if (found > pos) {
+                        append(text.substring(pos, found))
+                    }
+                    val isCurrent = (matchIdx == activeMatchIndex)
+                    pushStyle(
+                        SpanStyle(
+                            background = if (isCurrent) Color(0xFFFF6D00) else Color(0xFFFFD600),
                             color = Color.Black,
-                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal
-                        ),
-                        start = found,
-                        end = found + highlightQuery.length
+                            fontWeight = FontWeight.Bold
+                        )
                     )
-                    matchCounter++
-                    searchStart = found + step
+                    append(text.substring(found, found + q.length))
+                    pop()
+                    matchIdx++
+                    pos = found + q.length
                 }
             }
         }
@@ -157,6 +161,7 @@ fun CodeEditorWithLineNumbers(
         }
     }
 }
+
 @Composable
 fun DocumentTabsDialog(
     tabs: List<DocumentTab>,
