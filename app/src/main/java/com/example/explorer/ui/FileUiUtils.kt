@@ -74,8 +74,25 @@ fun isAudioFile(name: String): Boolean =
 fun isMediaFile(name: String): Boolean = isVideoFile(name) || isAudioFile(name)
 
 fun isTextFile(name: String): Boolean {
-    val ext = name.substringAfterLast('.', "").lowercase()
-    return ext in setOf("txt", "md", "json", "xml", "kt", "java", "py", "js", "html", "css", "csv", "log", "ini", "cfg")
+    val cleanName = name.trim()
+    val lowerName = cleanName.lowercase()
+    val specialNames = setOf(
+        "dockerfile", "makefile", "license", "readme", "changelog",
+        ".gitignore", ".gitattributes", ".env", ".editorconfig", "gradlew"
+    )
+    if (lowerName in specialNames) return true
+
+    val ext = lowerName.substringAfterLast('.', "")
+    return ext in setOf(
+        "txt", "md", "markdown", "json", "xml", "yaml", "yml", "toml",
+        "kt", "kts", "java", "groovy", "gradle", "properties", "pro",
+        "py", "pyw", "js", "mjs", "cjs", "ts", "tsx", "jsx",
+        "html", "htm", "css", "scss", "sass", "less", "svg",
+        "c", "h", "cpp", "hpp", "cc", "cxx", "cs", "go", "rs", "swift",
+        "php", "rb", "pl", "lua", "r", "dart", "scala",
+        "sh", "bash", "zsh", "bat", "cmd", "ps1",
+        "sql", "csv", "tsv", "log", "ini", "cfg", "conf", "reg", "srt", "sub", "vtt"
+    )
 }
 
 fun formatFileSize(size: Long): String {

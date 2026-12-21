@@ -7,7 +7,11 @@ import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
@@ -15,11 +19,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +39,74 @@ data class DocumentTab(
     val file: File,
     val isPdf: Boolean
 )
+
+@Composable
+fun CodeEditorWithLineNumbers(
+    text: String,
+    onTextChange: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val verticalScroll = rememberScrollState()
+    val horizontalScroll = rememberScrollState()
+    val lineCount = remember(text) { text.count { it == '\n' } + 1 }
+    val lineNumbersText = remember(lineCount) {
+        (1..lineCount).joinToString("\n")
+    }
+    val codeTextStyle = TextStyle(
+        fontFamily = FontFamily.Monospace,
+        fontSize = 13.sp,
+        lineHeight = 19.sp,
+        color = MaterialTheme.colorScheme.onSurface
+    )
+
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        tonalElevation = 1.dp,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(verticalScroll)
+        ) {
+            // Pasek numerów linii jak w Notepad++
+            Box(
+                modifier = Modifier
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
+                    .padding(horizontal = 8.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    text = lineNumbersText,
+                    style = codeTextStyle.copy(
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.End
+                    )
+                )
+            }
+
+            // Pionowa linia oddzielająca margines numerów od kodu
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .fillMaxHeight()
+                    .background(MaterialTheme.colorScheme.outlineVariant)
+            )
+
+            // Obszar edycji kodu z przewijaniem poziomym
+            BasicTextField(
+                value = text,
+                onValueChange = onTextChange,
+                textStyle = codeTextStyle,
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(horizontalScroll)
+                    .padding(horizontal = 10.dp, vertical = 10.dp)
+            )
+        }
+    }
+}
 
 @Composable
 fun DocumentTabsDialog(
@@ -46,7 +123,6 @@ fun DocumentTabsDialog(
     val currentTab = tabs[safeIndex]
     var isFullScreen by remember { mutableStateOf(false) }
 
-    // Pamięć stanu dla każdej otwartej karty (żeby przełączanie nie resetowało tekstu ani strony PDF)
     val textBuffers = remember { mutableStateMapOf<String, String>() }
     val pdfPages = remember { mutableStateMapOf<String, Int>() }
 
@@ -60,7 +136,6 @@ fun DocumentTabsDialog(
             modifier = if (isFullScreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth().heightIn(min = 380.dp, max = 600.dp)
         ) {
             Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
-                // Pasek narzędzi okna
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -80,7 +155,6 @@ fun DocumentTabsDialog(
                     }
                 }
 
-                // Przewijany pasek zakładek (kart)
                 ScrollableTabRow(
                     selectedTabIndex = safeIndex,
                     edgePadding = 4.dp,
@@ -177,7 +251,7 @@ fun DocumentTabsDialog(
                         if (fileKey !in textBuffers) {
                             textBuffers[fileKey] = withContext(Dispatchers.IO) {
                                 try {
-                                    if (currentTab.file.length() > 512 * 1024) "Plik jest zbyt duży (> 512 KB)"
+                                    if (currentTab.file.length() > 1024 * 1024) "Plik jest zbyt duży (> 1 MB)"
                                     else currentTab.file.readText()
                                 } catch (e: Exception) {
                                     "Błąd odczytu: ${e.message}"
@@ -187,30 +261,38 @@ fun DocumentTabsDialog(
                     }
 
                     val currentText = textBuffers[fileKey] ?: ""
+                    val totalLines = remember(currentText) { currentText.count { it == '\n' } + 1 }
 
-                    OutlinedTextField(
-                        value = currentText,
-                        onValueChange = { textBuffers[fileKey] = it },
+                    CodeEditorWithLineNumbers(
+                        text = currentText,
+                        onTextChange = { textBuffers[fileKey] = it },
                         modifier = Modifier.weight(1f).fillMaxWidth()
                     )
 
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(6.dp))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TextButton(onClick = onMinimize) { Text("Wróć do plików") }
-                        Button(onClick = {
-                            try {
-                                currentTab.file.writeText(currentText)
-                                Toast.makeText(context, "Zapisano ${currentTab.file.name}", Toast.LENGTH_SHORT).show()
-                                onSaved()
-                            } catch (e: Exception) {
-                                Toast.makeText(context, "Błąd zapisu: ${e.message}", Toast.LENGTH_SHORT).show()
-                            }
-                        }) { Text("Zapisz") }
+                        Text(
+                            text = "Linie: $totalLines",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = onMinimize) { Text("Wróć do plików") }
+                            Button(onClick = {
+                                try {
+                                    currentTab.file.writeText(currentText)
+                                    Toast.makeText(context, "Zapisano ${currentTab.file.name}", Toast.LENGTH_SHORT).show()
+                                    onSaved()
+                                } catch (e: Exception) {
+                                    Toast.makeText(context, "Błąd zapisu: ${e.message}", Toast.LENGTH_SHORT).show()
+                                }
+                            }) { Text("Zapisz") }
+                        }
                     }
                 }
             }
