@@ -138,13 +138,12 @@ fun CodeEditorWithLineNumbers(
                     .background(MaterialTheme.colorScheme.outlineVariant)
             )
 
-            Box(
-            Box(
+        
                 modifier = Modifier
                     .weight(1f)
                     .horizontalScroll(horizontalScroll)
                     .padding(horizontal = 10.dp, vertical = 10.dp)
-            ) {
+                {
                 val q = highlightQuery.trim()
                 if (q.isNotEmpty()) {
                     val lines = remember(text) { text.split('\n') }
