@@ -41,6 +41,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 
 data class DocumentTab(
     val file: File,
@@ -54,6 +60,25 @@ fun CodeEditorWithLineNumbers(
     modifier: Modifier = Modifier,
     verticalScroll: ScrollState = rememberScrollState()
 ) {
+    private class SearchHighlightTransformation(
+    private val query: String,
+    private val activeMatchIndex: Int
+    ) : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        if (query.isBlank()) {
+            return TransformedText(text, OffsetMapping.Identity)
+        }
+        val raw = text.text
+        val annotated = buildAnnotatedString {
+            append(raw)
+            var searchStart = 0
+            var matchCounter = 0
+            while (searchStart  Unit,
+    modifier: Modifier = Modifier,
+    verticalScroll: ScrollState = rememberScrollState(),
+    highlightQuery: String = "",
+    activeMatchIndex: Int = 0
+        ) {
     val horizontalScroll = rememberScrollState()
     val lineCount = remember(text) { text.count { it == '\n' } + 1 }
     val lineNumbersText = remember(lineCount) {
@@ -65,6 +90,10 @@ fun CodeEditorWithLineNumbers(
         lineHeight = 19.sp,
         color = MaterialTheme.colorScheme.onSurface
     )
+    val visualTransformation = remember(highlightQuery, activeMatchIndex) {
+        if (highlightQuery.isBlank()) VisualTransformation.None
+        else SearchHighlightTransformation(highlightQuery, activeMatchIndex)
+    }
 
     Surface(
         shape = MaterialTheme.shapes.small,
@@ -103,14 +132,17 @@ fun CodeEditorWithLineNumbers(
                 onValueChange = onTextChange,
                 textStyle = codeTextStyle,
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                visualTransformation = visualTransformation,
                 modifier = Modifier
                     .weight(1f)
                     .horizontalScroll(horizontalScroll)
                     .padding(horizontal = 10.dp, vertical = 10.dp)
-            )
+                )
+            }
         }
     }
 }
+
 @Composable
 fun DocumentTabsDialog(
     tabs: List<DocumentTab>,
@@ -373,10 +405,12 @@ fun DocumentTabsDialog(
                         }
                     }
 
-                    CodeEditorWithLineNumbers(
+                                        CodeEditorWithLineNumbers(
                         text = currentText,
                         onTextChange = { textBuffers[fileKey] = it },
                         verticalScroll = editorVerticalScroll,
+                        highlightQuery = if (isSearchingInText) searchQuery else "",
+                        activeMatchIndex = currentMatchIdx,
                         modifier = Modifier.weight(1f).fillMaxWidth()
                     )
 
